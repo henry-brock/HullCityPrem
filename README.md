@@ -49,33 +49,68 @@ python3 server.py            # interactive menu
 
 ## The model
 
-Each team has an attack and defence rating in goals/game. A match is a
-Dixon-Coles-corrected bivariate Poisson:
+Team ratings come from a **Dixon-Coles joint fit**: every side's attack and
+defence, plus the league's home and away scoring rates, fitted together on this
+season's games so each result is judged against who it came against.
 
 ```
-home xG = (atkH / 1.40) × defA × 1.11
-away xG = (atkA / 1.40) × defH × 0.89
+home xG = μ_home × atk_H × def_A        away xG = μ_away × atk_A × def_H
 ```
 
-Season simulations add correlated log-normal form noise (shared factor lifts attack
-and tightens defence together), scaled by how much of the season is unplayed, and
-widened per-team for promoted sides whose priors are least certain.
+- Each game counts as a **blend of goals and shots on target** (converted at the
+  league's goals-per-SoT rate): shot volume repeats, finishing doesn't. There
+  are **two models**, identical except for that blend:
+
+  | Model | Goals : SoT | Drives |
+  |---|---|---|
+  | Match | 60 : 40 | match predictor, score grid, Live tab, full-time panel, strength table |
+  | Season | 40 : 60 | season simulation, survival, projections, what-if, simulate season |
+
+  Chosen with a **fit/test split** (tune on 2008/09–2019/20, judge once on
+  2020/21–2025/26). Weights fine-tuned to 0.1% (60.7% / 15.4%) and temperature or
+  noise-scale tweaks all looked better on the fit seasons and did no better — or
+  worse — on the test seasons, so the round blends stay (`blend_sweep.py`,
+  `calibrate.py`).
+- Older games count for less — **half weight after 120 days**.
+- Every side is **shrunk toward a target** with pseudo-games: 5 toward average,
+  plus — standing in for the seasons before — as many toward its pre-season
+  prior as those seasons would weigh under the half-life (~7 games at
+  1 November, ~3 by March). Promoted sides, with no top-flight history, get
+  only the 5, so their results take over quickly.
+- A fixed low-score correction ρ = −0.05.
+
+Season simulations draw each side's strengths from **the fit's own
+uncertainty** (×0.6) plus ~1% a week of drift, so a team rated on few or
+old games is less predictable than one with a long recent record — promoted
+sides start widest and tighten as they play.
 
 Pre-season priors come from a **composite z-index**: eight correlated attacking
 metrics averaged into one index per side, then mapped to goals/game. Averaging
 cancels per-stat noise while fitting only two parameters per side, so there is
 nothing to overfit — it beat the previous opponent-adjusted ratings in all three
-leave-one-season-out folds.
+leave-one-season-out folds. In the fit it is the target the history pseudo-games
+pull toward.
 
-Two calibrations are fitted to how the Premier League actually finishes games,
-each validated out-of-sample (fit two seasons, test a third) before shipping:
+**Validation** (`method_compare.py`): Premier League seasons replayed from
+1 November and 1 March, scored the way a published Dixon-Coles methodology
+scores itself. The honest numbers are the **held-out** ones — 2020/21–2025/26,
+seasons that played no part in choosing anything:
 
-- **Mismatch damping** — the raw model expected bigger gaps than reality delivers
-  (favourites won less often than predicted at every confidence level), so each
-  side's xG is pulled toward its league mean, `xG' = mean · (xG/mean)^0.80`.
-- **Scoreline boosts** — 2–2 and 0–1 are under-predicted every season on record,
-  so each is nudged up. Fitting one ratio per scoreline, by contrast, just learns
-  one season's noise.
+| Held out, 2020/21–2025/26 | Previous model | Dixon-Coles, two models |
+|---|---|---|
+| Where teams finished, RPS from 1 Nov (lower is better) | 0.0881 | **0.0840** — better in 4/6 seasons |
+| Where teams finished, RPS from 1 Mar | 0.0532 | **0.0526** — better in 5/6 |
+| Single games from 1 Nov, RPS (bookmakers 0.2002) | 0.2066 | **0.2044** — better in 5/6 |
+| Exact-score log-loss | 2.9838 | **2.9699** |
+| Real finishes in the outer tenths, 1 Nov / 1 Mar (honest = 20%) | 19.2% / 22.5% | 22.5% / 19.2% |
+
+Over all 18 seasons (2008/09–2025/26) the fit was better in 14–16 of them,
+depending on the measure.
+
+Mismatch damping and the 2–2/0–1 scoreline boosts were dropped: on top of the
+fit, damping made single games worse (0.1993 → 0.2019) and the boosts made both
+W/D/L and exact-score log-loss worse over 18 seasons, and again held out. (The boost machinery is
+kept at ×1 for re-testing.)
 
 All of it lives in one `matchXG()` the predictor, Live tab, projections and every
 simulation call, so they cannot disagree about how good a team is.
@@ -121,8 +156,11 @@ only the code here is MIT-licensed.
 
 | File | Purpose |
 |---|---|
+| `blend_sweep.py` | narrows the goals : SoT blend for each model on fit seasons, scores it on held-out seasons |
+| `calibrate.py` | temperature (match) and noise-scale (season) adjustments, fit/test split |
+| `method_compare.py` | replays 18 PL seasons: the live Dixon-Coles fit vs the previous model, calibration, RPS, relegation reliability, single games vs bookmakers |
 | `prior_backtest.py` | scores pre-season priors on a held-out season |
-| `backtest.py` | match- and table-level walk-forward, on-field skill benchmark |
+| `backtest.py` | match- and table-level walk-forward of the **previous** blend model, on-field skill benchmark |
 | `scoreline_backtest.py` | out-of-sample test of scoreline calibration (damping, 2–2/0–1 boosts) |
 | `newcache_probe.py` / `stat_sweep.py` | rank candidate metrics by out-of-sample predictiveness |
 | `tune.py` | parameter search |

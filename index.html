@@ -2868,7 +2868,7 @@ function computeAllProjections() {
   rows.forEach(r => { proj[r.id] = r.pts; });
 
   const ratings = {};
-  TEAMS.forEach(t => { ratings[t.id] = getTeamRatings(t.id); });
+  TEAMS.forEach(t => { ratings[t.id] = getSeasonRatings(t.id); });
 
   ALL_FIXTURES.forEach(f => {
     if (played.has(f.homeId + ':' + f.awayId)) return;
@@ -2893,49 +2893,65 @@ const LEAGUE_AVG = 1.40;   // PL average goals per team per game
 const PTS_HIST_MIN = -120;               // lowest total a bin can hold
 const PTS_HIST_LEN = 240;                // -120 … 119
 function _ptsBin(p) { return Math.min(PTS_HIST_LEN - 1, Math.max(0, p - PTS_HIST_MIN)); }
-// League-average home/away split (backtest #1: beats flat one-sided boost).
-// Home teams scored 1.53/g vs 1.22 away in 2025/26 → ×1.11 / ×0.89.
-// Applied two-sided so it preserves goal totals (the old one-sided ×1.16
-// inflated them ~8%).
-let HOME_ATK   = 1.11;   // home-team attack multiplier
-let AWAY_ATK   = 0.89;   // away-team attack multiplier
+// ─── Dixon-Coles fit (see dcFit below; validated by method_compare.py) ───
+// Replayed over every PL season 2008/09–2025/26 from 1 Nov and 1 Mar; the
+// held-out scores (2020/21–2025/26, never used for any choice) are quoted at
+// DC_W_GOALS_MATCH below. Ranges stay honest: ~20% of real finishes land in
+// the outer tenths of the simulated range.
+//
+// League scoring anchors: 2025/26 (football-data E0, 380 games). The fit
+// pulls this season's home/away rates and goals-per-shot-on-target toward
+// them with the weight last season would carry, so early weeks are stable.
+const MU_HOME0       = 1.526;  // home goals per game
+const MU_AWAY0       = 1.224;  // away goals per game
+const GOALS_PER_SOT0 = 0.328;  // goals per shot on target
+const DC_HALF_LIFE   = 120;    // days: a game counts half as much 120 days on
+// Two models, one fit each, differing only in how much a game's rate leans
+// on goals versus shots on target (rate = w·goals + (1−w)·SoT-implied goals):
+//   MATCH  — single games: match predictor, score grid, Live tab, full-time
+//            panel, strength displays, one-off simulated results.
+//   SEASON — anything that plays out the season: simulation, projected points,
+//            survival, what-if, result impact, simulate matchweek / season.
+// Chosen with a fit/test split: candidates tuned on 2008/09–2019/20, judged
+// once on 2020/21–2025/26 (blend_sweep.py, calibrate.py). Fine-tuned weights
+// (60.7% match, 15.4% season, to 0.1%) and temperature / noise-scale tweaks all
+// looked better on the fit seasons and did no better — or worse — on the test
+// seasons, so the round blends stay. Held out, they beat the previous model on
+// single games (RPS 0.2044 vs 0.2066, 5/6 seasons) and on where teams finished
+// (0.0526 vs 0.0532 from 1 March, 5/6; 0.0840 vs 0.0881 from 1 November, 4/6).
+const DC_W_GOALS_MATCH  = 0.60;   // 60% goals / 40% SoT
+const DC_W_GOALS_SEASON = 0.40;   // 40% goals / 60% SoT
+const DC_LAMBDA      = 5;      // pseudo-games pulling every team to average
+let   DC_DOUBT       = 0.60;   // share of the fit's own uncertainty simulated
+let   DC_DRIFT       = 0.01;   // log-strength drift per week, simulated
 const HOME_ADV   = 1.16;   // legacy single factor (kept for reference)
-let DC_RHO     = -0.13;  // Dixon-Coles low-score correlation (tuned)
-// Two scorelines the PL produces more often than the model predicts, each
-// one the only correction in its test to improve both held-out seasons
-// (scoreline_backtest.py --attribute / --candidates). Applied to the FINAL
-// score, before renormalising; fitted together on 2024/25 + 2025/26.
-//  2-2 — under-predicted every season on record (7.1/8.2/6.8% vs ~4.7%),
-//        unlike 0-0, which swings 3-10%.
-//  0-1 — under-predicted every season (6.8/8.2/11.8%). Dixon-Coles trims it
-//        by ~20% for a typical home side; this roughly hands that back. Its
-//        mirror 1-0 goes the other way, so the two are NOT treated alike.
-let TWO_TWO_BOOST  = 1.42;
-let ZERO_ONE_BOOST = 1.18;
+// Low-score correction. Fixed at the long-run value: refitting it on one
+// season swings -0.17..+0.10 on noise. 18-season replay fit: -0.055.
+let DC_RHO     = -0.05;
+// Scoreline boosts — RETIRED (set to 1, machinery kept for re-testing).
+// 2-2 ×1.42 and 0-1 ×1.18 were fitted on 2024/25 + 2025/26 against the old
+// model. On top of the Dixon-Coles fit they made both W/D/L (RPS 0.1989 →
+// 0.1995) and exact-score log-loss (2.9147 → 2.9189) worse over 18 seasons,
+// and again on the held-out 2020/21–2025/26 (RPS 0.2044 → 0.2047).
+let TWO_TWO_BOOST  = 1.0;
+let ZERO_ONE_BOOST = 1.0;
 function _scoreBoost(i, j) {
   return i === 2 && j === 2 ? TWO_TWO_BOOST : i === 0 && j === 1 ? ZERO_ONE_BOOST : 1;
 }
 
-// The model expected bigger mismatches than the PL delivers. Across 811
-// matches favourites won less often than predicted at every confidence
-// level; in the biggest mismatches the stronger side scored 2.09 against 2.62
-// expected, and hammerings (a side scoring 4+) came in at 12.5% against 27.2%.
-// Multiplying an attack by the opponent's defence stretches a gap further
-// than real football does. So each side's expected goals is pulled toward
-// that side's league mean — geometrically, so the mean stays put:
-//   xG' = mean × (xG / mean)^MISMATCH_DAMPING
-// 0.80 sits in the flat optimum of 2025/26 and improved both held-out
-// seasons on exact-score, W/D/L and RPS (scoreline_backtest.py --dampen).
-let MISMATCH_DAMPING = 0.80;
+// Mismatch damping (xG pulled toward the league mean, ^0.80) is gone: the
+// fit's shrinkage already tempers mismatches, and damping on top made its
+// single-game RPS worse (0.1993 → 0.2019 over 18 seasons; held out
+// 2020/21–2025/26, 0.2042 → 0.2065).
 
 // THE one place ratings become expected goals. Predictions, the Live tab,
 // projections and every simulation call this, so they cannot disagree about
-// how far apart two teams are.
+// how far apart two teams are. Ratings are goals/game against an average
+// side (multiples × LEAGUE_AVG); mh/ma are the fit's home and away rates.
 function matchXG(h, a) {
-  const hm = LEAGUE_AVG * HOME_ATK, am = LEAGUE_AVG * AWAY_ATK;
-  const hx = Math.max(0.05, (h.atk / LEAGUE_AVG) * a.def * HOME_ATK);
-  const ax = Math.max(0.05, (a.atk / LEAGUE_AVG) * h.def * AWAY_ATK);
-  return [hm * Math.pow(hx / hm, MISMATCH_DAMPING), am * Math.pow(ax / am, MISMATCH_DAMPING)];
+  const mh = h.mh || MU_HOME0, ma = a.ma || MU_AWAY0;
+  return [Math.max(0.05, mh * (h.atk / LEAGUE_AVG) * (a.def / LEAGUE_AVG)),
+          Math.max(0.05, ma * (a.atk / LEAGUE_AVG) * (h.def / LEAGUE_AVG))];
 }
 
 // Season-simulation sampler: independent Poisson goals (fast — no 121-cell
@@ -2954,27 +2970,9 @@ function sampleScoreFast(hxg, axg) {
 }
 const MAX_GOALS  = 10;     // score-matrix truncation
 
-// Opponent-strength adjustment of actual form. The backtest found this
-// HURTS accuracy on the available data (the static priors already encode
-// team quality), so it ships OFF — flip to true to re-enable.
-const OPP_ADJUST = false;
-
-// Season-level team noise for the Monte-Carlo (replaces the old flat
-// uniform ±35%). A correlated log-normal: one shared "form" factor lifts a
-// team's attack and tightens its defence together, plus smaller independent
-// wobble on each. σ values keep the simulated final-points spread realistic
-// (backtest calibration) instead of arbitrarily wide.
-let SIGMA_FORM = 0.13;   // correlated season-quality σ (log scale) — tuned
-let SIGMA_IND  = 0.08;   // independent atk/def σ — table-backtest calibrated
+// Season noise comes from the fit itself — see simSigmas().
 let SAFETY_PCT = 0.75;   // survival-line percentile of 17th-place pts (tunable)
 let SURV_N     = 50000;  // survival-sim sample size (tunable)
-// (σ swept against backtest.py --table coverage/posRPS; 0.13/0.08 best-balances
-//  early-season calibration without over-covering later weeks.)
-
-// League-mean priors — the opponent-strength normaliser (factor 1.0 for an
-// exactly average opponent, so the adjustment introduces no overall bias).
-const MEAN_ATK = TEAMS.reduce((s, t) => s + t.baseAtk, 0) / TEAMS.length;
-const MEAN_DEF = TEAMS.reduce((s, t) => s + t.baseDef, 0) / TEAMS.length;
 
 // Standard-normal sample (Box-Muller) for the log-normal season noise.
 function gaussRand() {
@@ -3047,81 +3045,168 @@ function computeStrength(atk, def) {
   )));
 }
 
-// Return blended attack/defense ratings for a team.
-// When few results exist the pre-season base dominates.
-// As results accumulate (up to 12 games) actual performance contributes up to
-// the team's blend cap — 65 % for established sides (tuned via tune.py to
-// maximise on-field skill), but 80 % for promoted sides whose Championship-xG
-// prior is low-confidence, so their real PL results override it faster.
+// ─── Team ratings: a Dixon-Coles joint fit ───────────────────────────────
+// Every team's attack and defence (multiples of average) and the league's
+// home and away scoring rates, fitted together on THIS season's games so a
+// result is judged against who it came against. Mirrors dcp_fit() in
+// method_compare.py, where it was validated over 18 seasons.
+//
+//  * Each game's "goals" are a blend of real goals and shots on target
+//    converted at the league's goals-per-SoT rate (wGoals: one weight per
+//    model, see DC_W_GOALS_MATCH / _SEASON): shot volume repeats, finishing
+//    does not (README: Method), so SoT tells a side's level sooner than goals.
+//  * Older games count less: half weight after DC_HALF_LIFE days.
+//  * Each team carries pseudo-games against an average side in which it
+//    plays exactly at a target: DC_LAMBDA toward average, plus — standing in
+//    for the seasons before, which the browser doesn't hold — as many games
+//    toward its pre-season prior (baseAtk/baseDef) as those seasons would
+//    weigh under the half-life (histWeight: ~7 at 1 Nov, ~3 by 1 Mar).
+//    Promoted sides have no top-flight history, so they get DC_LAMBDA toward
+//    their Championship-scaled prior only, and their results take over fast.
+//  * The same machinery gives each rating a standard error, which drives
+//    the season-simulation noise (simSigmas).
+//
 // `results` defaults to the live state, but callers can pass a subset — the
 // full-time panel needs each team's rating as it stood BEFORE a given match,
 // otherwise "how likely was this result" is scored using the result itself.
-// Share of a team's rating that comes from its actual results after n games
-// (the rest is its pre-season prior). Shared by getTeamRatings and teamSigma,
-// so the prior's weight and the doubt about the prior fade on ONE curve.
-//
-// Promoted sides (low-confidence prior) shed it faster: 80 % cap vs 65 %.
-//
-// Smoothstep ramp: the weight given to actual results eases in from game one
-// and reaches the cap at game 10, then holds.
-//
-// This replaces `n < 3 ? prior : min(n/12, cap)`, which had a cliff — a side
-// was rated on its pure prior for two games and then jumped straight to 25%
-// actuals on the third. For Hull that single step was worth 0.49 of defence
-// rating and moved their relegation probability by 28 points, which is a
-// threshold artefact rather than the model learning something.
-//
-// Smoothstep has zero slope at both ends: no jolt from the first result
-// (2% weight), and no corner where it meets the cap at game 10.
-function _resultsWeight(teamId, n) {
-  const cap = PROMOTED_SIGMA[teamId] ? 0.80 : 0.65;
-  const t = Math.min(1, n / 10);
-  return cap * t * t * (3 - 2 * t);
+const PROMOTED = new Set(['hull', 'ipswich', 'coventry']);
+
+function _resultDate(s) {
+  if (!s) return NaN;
+  let m = /^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/.exec(s);
+  if (m) { const y = +m[3]; return Date.UTC(y < 100 ? 2000 + y : y, m[2] - 1, +m[1]); }
+  m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
+  return m ? Date.UTC(+m[1], m[2] - 1, +m[3]) : NaN;
 }
 
-function getTeamRatings(teamId, results) {
-  const team  = teamMap[teamId];
-  const src   = results || STATE.results;
-  const games = src.filter(r => r.homeId === teamId || r.awayId === teamId);
-  const n     = games.length;
-
-  if (!n) return { atk: team.baseAtk, def: team.baseDef };
-
-  // Recency-weighted actual rates: oldest game → weight 1, newest → weight 2.
-  // When OPP_ADJUST is on, goals are scaled by opponent strength (normalised
-  // to the league mean) so form is judged relative to schedule difficulty.
-  let atkSum = 0, defSum = 0, wTotal = 0;
-  games.forEach((r, i) => {
-    const home     = r.homeId === teamId;
-    let   scored   = home ? r.homeGoals : r.awayGoals;
-    let   conceded = home ? r.awayGoals : r.homeGoals;
-    if (OPP_ADJUST) {
-      const opp = teamMap[home ? r.awayId : r.homeId];
-      const clamp = (x) => Math.max(0.6, Math.min(1.7, x));
-      scored   *= clamp(MEAN_DEF / opp.baseDef);  // goals vs strong D count more
-      conceded *= clamp(MEAN_ATK / opp.baseAtk);  // goals vs strong A excused
+// Effective games one team's previous 3 seasons would carry at `ref` (ms),
+// each season's 38 games spread evenly mid-Aug → late May. Mirrors
+// hist_weight() in method_compare.py.
+function histWeight(ref) {
+  const d = new Date(ref);
+  const y0 = d.getUTCMonth() >= 6 ? d.getUTCFullYear() : d.getUTCFullYear() - 1;
+  let tot = 0;
+  for (let k = 1; k <= 3; k++) {
+    const a = Date.UTC(y0 - k, 7, 16), b = Date.UTC(y0 - k + 1, 4, 20);
+    for (let j = 0; j < 38; j++) {
+      const day = a + (b - a) * (j / 37);
+      tot += Math.pow(0.5, Math.floor((ref - day) / 864e5) / DC_HALF_LIFE);
     }
-    // Guard n === 1: without it i/(n-1) is 0/0, and the whole rating is NaN.
-    const w = 1 + (n > 1 ? i / (n - 1) : 0);
-    atkSum  += scored   * w;
-    defSum  += conceded * w;
-    wTotal  += w;
-  });
-  const actualAtk = atkSum / wTotal;
-  const actualDef = defSum / wTotal;
-
-  const blend = _resultsWeight(teamId, n);
-  return {
-    atk: team.baseAtk * (1 - blend) + actualAtk * blend,
-    def: team.baseDef * (1 - blend) + actualDef * blend,
-  };
+  }
+  return tot;
 }
 
-// Multiplicative Poisson model: xG = (team_attack / league_avg) × opponent_defence × home_adj
+function dcFit(results, wGoals) {
+  const T = TEAMS.length, ix = {};
+  TEAMS.forEach((t, k) => { ix[t.id] = k; });
+  const games = results.filter(r => ix[r.homeId] !== undefined && ix[r.awayId] !== undefined
+                                 && r.homeGoals != null && r.awayGoals != null);
+  let ref = -Infinity;
+  games.forEach(r => { const d = _resultDate(r.date); if (d > ref) ref = d; });
+  if (!isFinite(ref)) ref = Date.now();
+
+  const lh = histWeight(ref);
+  const L = new Float64Array(T), ta = new Float64Array(T), td = new Float64Array(T);
+  TEAMS.forEach((t, k) => {
+    const pa = t.baseAtk / LEAGUE_AVG, pd = t.baseDef / LEAGUE_AVG;
+    if (PROMOTED.has(t.id)) { L[k] = DC_LAMBDA; ta[k] = pa; td[k] = pd; }
+    else {
+      L[k]  = DC_LAMBDA + lh;
+      ta[k] = (DC_LAMBDA + lh * pa) / L[k];
+      td[k] = (DC_LAMBDA + lh * pd) / L[k];
+    }
+  });
+
+  // League pseudo-matches anchoring the home/away and goals-per-SoT rates.
+  const K = lh * 10, g0 = MU_HOME0 + MU_AWAY0;
+  const n = games.length;
+  const hi = new Int32Array(n), ai = new Int32Array(n), w = new Float64Array(n);
+  let sg = K * g0, ss = K * g0 / GOALS_PER_SOT0;
+  games.forEach((r, i) => {
+    hi[i] = ix[r.homeId]; ai[i] = ix[r.awayId];
+    const d = _resultDate(r.date);
+    w[i] = isFinite(d) ? Math.pow(0.5, Math.floor((ref - d) / 864e5) / DC_HALF_LIFE) : 1;
+    if (r.homeShotsOnTarget != null && r.awayShotsOnTarget != null) {
+      sg += w[i] * (r.homeGoals + r.awayGoals);
+      ss += w[i] * (r.homeShotsOnTarget + r.awayShotsOnTarget);
+    }
+  });
+  const rate = sg / ss;
+  const yh = new Float64Array(n), ya = new Float64Array(n);
+  games.forEach((r, i) => {
+    const sot = r.homeShotsOnTarget != null && r.awayShotsOnTarget != null;
+    yh[i] = sot ? wGoals * r.homeGoals + (1 - wGoals) * rate * r.homeShotsOnTarget : r.homeGoals;
+    ya[i] = sot ? wGoals * r.awayGoals + (1 - wGoals) * rate * r.awayShotsOnTarget : r.awayGoals;
+  });
+
+  const syA = new Float64Array(T), syD = new Float64Array(T);
+  let swh = 0, swa = 0;
+  for (let i = 0; i < n; i++) {
+    syA[hi[i]] += w[i] * yh[i]; syA[ai[i]] += w[i] * ya[i];
+    syD[ai[i]] += w[i] * yh[i]; syD[hi[i]] += w[i] * ya[i];
+    swh += w[i] * yh[i]; swa += w[i] * ya[i];
+  }
+  const atk = Float64Array.from(ta), dfn = Float64Array.from(td);
+  const denA = new Float64Array(T), denD = new Float64Array(T);
+  let mh = MU_HOME0, ma = MU_AWAY0;
+  for (let it = 0; it < 150; it++) {
+    const m0 = (mh + ma) / 2;
+    denA.fill(0);
+    for (let i = 0; i < n; i++) { denA[hi[i]] += w[i] * mh * dfn[ai[i]]; denA[ai[i]] += w[i] * ma * dfn[hi[i]]; }
+    for (let k = 0; k < T; k++) { denA[k] += L[k] * m0; atk[k] = (syA[k] + L[k] * m0 * ta[k]) / denA[k]; }
+    denD.fill(0);
+    for (let i = 0; i < n; i++) { denD[ai[i]] += w[i] * mh * atk[hi[i]]; denD[hi[i]] += w[i] * ma * atk[ai[i]]; }
+    for (let k = 0; k < T; k++) { denD[k] += L[k] * m0; dfn[k] = (syD[k] + L[k] * m0 * td[k]) / denD[k]; }
+    let eh = K, ea = K;
+    for (let i = 0; i < n; i++) { eh += w[i] * atk[hi[i]] * dfn[ai[i]]; ea += w[i] * atk[ai[i]] * dfn[hi[i]]; }
+    mh = (swh + K * MU_HOME0) / eh;
+    ma = (swa + K * MU_AWAY0) / ea;
+  }
+  const seA = new Float64Array(T), seD = new Float64Array(T);
+  for (let k = 0; k < T; k++) { seA[k] = 1 / Math.sqrt(denA[k] * atk[k]); seD[k] = 1 / Math.sqrt(denD[k] * dfn[k]); }
+  return { ix, atk, dfn, mh, ma, seA, seD, n, rate };
+}
+
+// One fit per results array per model, refitted when the array's contents
+// change (a hand-entered result is a push onto the same array; a correction
+// edits in place).
+const _dcCache = new WeakMap();
+const DC_MODELS = { match: DC_W_GOALS_MATCH, season: DC_W_GOALS_SEASON };
+function _dcSig(results) {
+  let s = results.length;
+  for (const r of results)
+    s = (s * 31 + (r.homeGoals | 0) * 7 + (r.awayGoals | 0) * 13
+             + (r.homeShotsOnTarget | 0) * 17 + (r.awayShotsOnTarget | 0) * 19) % 1e9;
+  return s;
+}
+function teamFit(results, model = 'match') {
+  const src = results || STATE.results, sig = _dcSig(src);
+  let byModel = _dcCache.get(src);
+  if (!byModel) { byModel = {}; _dcCache.set(src, byModel); }
+  const c = byModel[model];
+  if (c && c.sig === sig) return c.fit;
+  const fit = dcFit(src, DC_MODELS[model]);
+  byModel[model] = { sig, fit };
+  return fit;
+}
+
+// Single-game ratings (the match model). `model` = 'season' for simulations.
+function getTeamRatings(teamId, results, model = 'match') {
+  const f = teamFit(results, model), k = f.ix[teamId];
+  return { atk: f.atk[k] * LEAGUE_AVG, def: f.dfn[k] * LEAGUE_AVG, mh: f.mh, ma: f.ma };
+}
+
+// Ratings for anything that plays out the rest of the season (the season model).
+function getSeasonRatings(teamId, results) {
+  return getTeamRatings(teamId, results, 'season');
+}
+
+// Dixon-Coles: xG = league home/away rate × attack × opponent defence (matchXG).
 // Goals are drawn from the Dixon-Coles score matrix so MC and projections share one model.
-function simMatch(homeId, awayId) {
-  const h = getTeamRatings(homeId);
-  const a = getTeamRatings(awayId);
+// model: 'match' for a one-off game, 'season' when playing out the run-in.
+function simMatch(homeId, awayId, model = 'match') {
+  const h = getTeamRatings(homeId, undefined, model);
+  const a = getTeamRatings(awayId, undefined, model);
   const [hxg, axg] = matchXG(h, a);
   return sampleScore(hxg, axg);
 }
@@ -4099,9 +4184,8 @@ function _representativeScore(homeId, awayId, outcome, results) {
 // much: one season simulated, three tables built.
 //
 // Approximation: ratings come from the real world rather than each
-// counterfactual. One match moves a team's blended rating only slightly, and
-// before a team has 3 games it does not move it at all, whereas the points
-// and goal-difference swing is first-order.
+// counterfactual. One match moves a team's fitted rating only slightly,
+// whereas the points and goal-difference swing is first-order.
 function _resultImpact(key, N, pr) {
   const [homeId, awayId] = key.split(':');
   const before   = _resultsBefore(key);
@@ -4120,8 +4204,8 @@ function _resultImpact(key, N, pr) {
   const others   = STATE.results.filter(r => (r.homeId + ':' + r.awayId) !== key);
   const played   = playedSet();
   const unplayed = ALL_FIXTURES.filter(f => !played.has(f.homeId + ':' + f.awayId));
-  const base = {}; TEAMS.forEach(t => base[t.id] = getTeamRatings(t.id));
-  const sigScale = 0.85 + 0.45 * (unplayed.length / ALL_FIXTURES.length);
+  const base = {}; TEAMS.forEach(t => base[t.id] = getSeasonRatings(t.id));
+  const sigs = simSigmas(unplayed.length);
 
   const hit = { H: 0, D: 0, A: 0 };
   // Paired accumulator for (actual − pre-match expectation), evaluated within
@@ -4131,11 +4215,7 @@ function _resultImpact(key, N, pr) {
   let dSum = 0, dSum2 = 0;
   for (let s = 0; s < N; s++) {
     const r = {};
-    TEAMS.forEach(t => {
-      const sig = teamSigma(t.id), form = Math.exp(gaussRand() * sig.form * sigScale);
-      r[t.id] = { atk: base[t.id].atk * form * Math.exp(gaussRand() * sig.ind * sigScale),
-                  def: base[t.id].def / form * Math.exp(gaussRand() * sig.ind * sigScale) };
-    });
+    TEAMS.forEach(t => { r[t.id] = drawStrength(base[t.id], sigs[t.id], gaussRand(), gaussRand()); });
     const rest = unplayed.map(f => {
       const h = r[f.homeId], a = r[f.awayId];
       const [hg, ag] = sampleScoreFast(...matchXG(h, a));
@@ -4245,8 +4325,9 @@ function _matchStatsHTML(r) {
 }
 
 // How this result moved each side's attack/defence rating — i.e. what the
-// model actually learned from it. Ratings blend the pre-season prior with
-// real results, so this is the before/after of that blend.
+// model actually learned from it: the Dixon-Coles fit run without and with
+// this result. Every result moves both sides from the first game (and, through
+// the joint fit, everyone else a little), so this is the before/after.
 function _ratingDeltaHTML(f, result) {
   const key    = f.homeId + ':' + f.awayId;
   const before = _resultsBefore(key);
@@ -4260,16 +4341,13 @@ function _ratingDeltaHTML(f, result) {
   const moved = rows.some(r => Math.abs(r.a.atk - r.b.atk) > 0.005 ||
                                Math.abs(r.a.def - r.b.def) > 0.005);
 
-  // Below 3 games a team's rating IS the prior — the blend hasn't kicked in,
-  // so the result legitimately changes nothing. Say so rather than showing
-  // four identical numbers.
+  // A result exactly in line with what the fit expected barely moves it. Say
+  // so rather than showing four identical numbers.
   if (!moved) {
-    const need = rows.filter(r => r.played < 3)
-                     .map(r => `${teamMap[r.id].short} ${r.played}/3`).join(', ');
     return `<div class="ft-ratings">
       <div class="ft-ratings-h">Impacted values</div>
-      <div class="ft-note">No change yet — ratings stay on the pre-season prior until a team has
-      played 3 matches${need ? ` (${need})` : ''}. This result still counts in the table and the simulation.</div>
+      <div class="ft-note">No visible change: this result was close to what the model expected
+      for both sides. It still counts in the table and the simulation.</div>
     </div>`;
   }
 
@@ -5958,7 +6036,7 @@ function simMatchweek() {
 
   const batch = unplayed.slice(0, 10);
   batch.forEach(f => {
-    const g = simMatch(f.homeId, f.awayId);
+    const g = simMatch(f.homeId, f.awayId, 'season');
     SIM_RESULTS.push({ homeId: f.homeId, awayId: f.awayId, ...g });
   });
 
@@ -5973,7 +6051,7 @@ function simFullSeason() {
   if (!unplayed.length) { toast('All fixtures already covered!'); return; }
 
   unplayed.forEach(f => {
-    const g = simMatch(f.homeId, f.awayId);
+    const g = simMatch(f.homeId, f.awayId, 'season');
     SIM_RESULTS.push({ homeId: f.homeId, awayId: f.awayId, ...g });
   });
 
@@ -6006,58 +6084,31 @@ function simNextHull() {
 // ═══════════════════════════════════════════════════
 let relChart = null;
 
-// Promoted sides get wider season noise (#2) — scaled from another division,
-// genuinely uncertain. Scaled further by how far each over-shot its own
-// Championship process (#3): Hull diverged most (xPos 14.6 vs 6th finish), so
-// it is the least predictable and gets the widest distribution; Coventry/
-// Ipswich earned their finish more, so narrower. Established teams = 1.0.
-// Multipliers kept moderate because the dynamic σ (#1) already widens the
-// whole league pre-season; these add Hull's extra, divergence-scaled share.
-const PROMOTED_SIGMA = { hull: 1.45, ipswich: 1.20, coventry: 1.15 };
-
-// Second-season sides whose prior rests on ONE Premier League season rather
-// than three — 38 matches of evidence against 114. This widens their season
-// noise only; it is deliberately NOT part of PROMOTED_SIGMA, because that
-// object also drives the rating blend cap above (0.80 vs 0.65) and these
-// teams should keep the normal cap.
-//
-// Honest status: UNTESTABLE on the current window. Every promoted side in
-// 2023/24 and 2024/25 was relegated immediately, so there is no precedent for
-// a second-season promoted team to calibrate against — Sunderland and Leeds
-// are the first cases. The justification is sampling error (a mean from 38
-// games is less certain than one from 114), not a football claim. Effect is
-// small: Sunderland's relegation odds move ~+0.9pp, everyone else <1pp.
-const THIN_PRIOR_SIGMA = { sunderland: 1.15, leeds: 1.15 };
-
-// The extra noise above is doubt about the PRIOR, so it shrinks as the prior
-// does: multiplier = 1 + (m − 1) × the prior's remaining share of the rating.
-// Hull start at ×1.45 and settle at ~×1.09 once results carry 80% of the
-// rating (game 10); Sunderland/Leeds at ~×1.05. Holding ×1.45 all season
-// made a promoted side more unpredictable than its own evidence justified —
-// with Hull projected safely above the line, worth ~5pp of relegation odds.
-function sigmaMultipliers(results) {
-  const n = {};
-  results.forEach(r => { n[r.homeId] = (n[r.homeId] || 0) + 1; n[r.awayId] = (n[r.awayId] || 0) + 1; });
+// Season-simulation noise, per team, from the fit's own uncertainty: a side
+// rated on few or old games is less certain than one with a long, recent
+// record, and promoted sides (no history pseudo-games) start widest and
+// tighten as their results come in — no hand-set multipliers needed.
+//   σ = √( (DC_DOUBT · SE)² + DC_DRIFT² · W / 3 )
+// The second term is DC_DRIFT a week of random-walk drift over the W weeks
+// left, folded into one offset: a walk summed over W weeks has the same
+// effect on a season's total as a fixed offset of that variance. Replayed
+// side by side, the fold and the week-by-week walk scored identically.
+// Returns { id: { a, d } } (log-scale σ for attack and defence).
+function simSigmas(nUnplayed, results) {
+  const f = teamFit(results, 'season'), extra = DC_DRIFT * DC_DRIFT * (nUnplayed / 10) / 3;
   const out = {};
   TEAMS.forEach(t => {
-    const m = PROMOTED_SIGMA[t.id] || THIN_PRIOR_SIGMA[t.id] || 1.0;
-    out[t.id] = 1 + (m - 1) * (1 - _resultsWeight(t.id, n[t.id] || 0));
+    const k = f.ix[t.id];
+    out[t.id] = { a: Math.sqrt((DC_DOUBT * f.seA[k]) ** 2 + extra),
+                  d: Math.sqrt((DC_DOUBT * f.seD[k]) ** 2 + extra) };
   });
   return out;
 }
 
-// Called per team per simulated season, so the multipliers are memoised on
-// the results they were built from (array identity AND length — a hand-entered
-// result is a push onto the same array). Inside a worker there is no STATE:
-// _sigmaMult arrives pre-computed in the worker source instead.
-let _sigmaMult = null, _sigmaFor = null, _sigmaLen = -1;
-function teamSigma(id) {
-  if (typeof STATE !== 'undefined' && (_sigmaFor !== STATE.results || _sigmaLen !== STATE.results.length)) {
-    _sigmaMult = sigmaMultipliers(STATE.results);
-    _sigmaFor = STATE.results; _sigmaLen = STATE.results.length;
-  }
-  const m = (_sigmaMult && _sigmaMult[id]) || 1.0;
-  return { form: SIGMA_FORM * m, ind: SIGMA_IND * m };
+// One team's strengths for one simulated season: g1, g2 are standard
+// normals (negate both for the antithetic twin).
+function drawStrength(b, s, g1, g2) {
+  return { atk: b.atk * Math.exp(g1 * s.a), def: b.def * Math.exp(g2 * s.d), mh: b.mh, ma: b.ma };
 }
 
 let _mcResult = null;   // full sim output, reused by run-in / scenarios
@@ -6075,7 +6126,7 @@ let _mcChaos = null, _fallbackChaos = null, _expIdxRun = {};
 // rewritten. That matters: an earlier attempt to speed this up by hand-coding
 // a faster table build was reverted because it duplicated buildTable's
 // tie-break rules and could drift from them. Here there is still exactly one
-// definition of buildTable, poisson, gaussRand and teamSigma — the workers
+// definition of buildTable, poisson, gaussRand and drawStrength — the workers
 // execute the same source the page does.
 //
 // Tunable constants are baked in at spawn time, so Settings changes are
@@ -6248,23 +6299,20 @@ function _mcWorkerSource() {
   return `
     const TEAMS = ${JSON.stringify(TEAMS)};
     const teamMap = Object.fromEntries(TEAMS.map(t => [t.id, t]));
-    const LEAGUE_AVG = ${LEAGUE_AVG}, HOME_ATK = ${HOME_ATK}, AWAY_ATK = ${AWAY_ATK};
-    const MISMATCH_DAMPING = ${MISMATCH_DAMPING};
+    const LEAGUE_AVG = ${LEAGUE_AVG}, MU_HOME0 = ${MU_HOME0}, MU_AWAY0 = ${MU_AWAY0};
     const TWO_TWO_BOOST = ${TWO_TWO_BOOST}, ZERO_ONE_BOOST = ${ZERO_ONE_BOOST};
-    const SIGMA_FORM = ${SIGMA_FORM}, SIGMA_IND = ${SIGMA_IND};
-    let _sigmaMult = ${JSON.stringify(sigmaMultipliers(STATE.results))}, _sigmaFor = null, _sigmaLen = -1;
     ${poisson.toString()}
     ${matchXG.toString()}
     ${sampleScoreFast.toString()}
     ${gaussRand.toString()}
-    ${teamSigma.toString()}
+    ${drawStrength.toString()}
     const POINT_DEDUCTIONS = ${JSON.stringify(POINT_DEDUCTIONS)};
     const PTS_HIST_MIN = ${PTS_HIST_MIN}, PTS_HIST_LEN = ${PTS_HIST_LEN};
     ${_ptsBin.toString()}
     ${buildTable.toString()}
     ${_chaosScore.toString()}
     onmessage = function (e) {
-      const { n, base, played, unplayed, sigScale, expIdx } = e.data;
+      const { n, base, played, unplayed, sigs, expIdx } = e.data;
       // Wildest season seen: ranked by total displacement from the expected
       // finishing order, with the count of teams >=5 places out kept alongside.
       let chaos = null;
@@ -6289,12 +6337,8 @@ function _mcWorkerSource() {
       const runOne = (G, sign) => {
         const r = {};
         TEAMS.forEach(t => {
-          const sig = teamSigma(t.id), g = G[t.id];
-          const form = Math.exp(sign * g[0] * sig.form * sigScale);
-          r[t.id] = {
-            atk: base[t.id].atk * form * Math.exp(sign * g[1] * sig.ind * sigScale),
-            def: base[t.id].def / form * Math.exp(sign * g[2] * sig.ind * sigScale),
-          };
+          const g = G[t.id];
+          r[t.id] = drawStrength(base[t.id], sigs[t.id], sign * g[0], sign * g[1]);
         });
         const sim = played.slice();
         const outs = new Array(unplayed.length);
@@ -6333,7 +6377,7 @@ function _mcWorkerSource() {
       let done = 0;
       while (done < n) {
         const G = {};
-        TEAMS.forEach(t => { G[t.id] = [gaussRand(), gaussRand(), gaussRand()]; });
+        TEAMS.forEach(t => { G[t.id] = [gaussRand(), gaussRand()]; });
         runOne(G, 1); runOne(G, -1); done += 2;
         if (done % 2000 === 0) postMessage({ progress: done });
       }
@@ -6344,7 +6388,7 @@ function _mcWorkerSource() {
 // Split the work across cores, leaving one free so the page stays smooth.
 // Resolves null if Workers are unavailable or fail, so the caller can fall
 // back to running in-page.
-function _mcParallel(total, base, played, unplayed, sigScale, expIdx, onProgress) {
+function _mcParallel(total, base, played, unplayed, sigs, expIdx, onProgress) {
   return new Promise(resolve => {
     let url;
     try {
@@ -6403,7 +6447,7 @@ function _mcParallel(total, base, played, unplayed, sigScale, expIdx, onProgress
         };
         return w;
       });
-      workers.forEach((w, i) => w.postMessage({ n: shares[i], base, played, unplayed, sigScale, expIdx }));
+      workers.forEach((w, i) => w.postMessage({ n: shares[i], base, played, unplayed, sigs, expIdx }));
     } catch (e) {
       if (url) URL.revokeObjectURL(url);
       resolve(null);
@@ -6433,32 +6477,24 @@ async function runMC() {
   const played   = playedSet();
   const unplayed = ALL_FIXTURES.filter(f => !played.has(f.homeId + ':' + f.awayId));
 
-  // Dynamic σ (#1): uncertainty scales with the share of the season unplayed —
-  // wide pre-season (we know little), tightening as results come in. Tuned on
-  // the table backtest (early 1.3× → late 0.85×).
-  const remFrac  = ALL_FIXTURES.length ? unplayed.length / ALL_FIXTURES.length : 1;
-  const sigScale = 0.85 + 0.45 * remFrac;
+  // Per-team season noise from the fit's uncertainty + weeks left (simSigmas).
+  const sigs = simSigmas(unplayed.length);
 
   const base = {};
-  TEAMS.forEach(t => { base[t.id] = getTeamRatings(t.id); });
+  TEAMS.forEach(t => { base[t.id] = getSeasonRatings(t.id); });
 
   const runOne = (G, sign) => {
     const r = {};
     TEAMS.forEach(t => {
-      const sig  = teamSigma(t.id);
-      const g    = G[t.id];
-      const form = Math.exp(sign * g[0] * sig.form * sigScale);
-      r[t.id] = {
-        atk: base[t.id].atk * form * Math.exp(sign * g[1] * sig.ind * sigScale),
-        def: base[t.id].def / form * Math.exp(sign * g[2] * sig.ind * sigScale),
-      };
+      const g = G[t.id];
+      r[t.id] = drawStrength(base[t.id], sigs[t.id], sign * g[0], sign * g[1]);
     });
     const simResults = [...STATE.results];
     unplayed.forEach(f => {
       const h = r[f.homeId], a = r[f.awayId];
-      // Fast sampling for the season MC (sampleScoreFast: independent Poisson
-      // plus the exact 2-2/0-1 boosts; Dixon-Coles only shifts draw rate ~2pp
-      // over a full table, so it stays in the analytic predictions only).
+      // Fast sampling for the season MC (sampleScoreFast: independent Poisson;
+      // the low-score rho only shifts the draw rate ~1pp over a full table, so
+      // it stays in the analytic predictions only).
       const [hg, ag] = sampleScoreFast(...matchXG(h, a));
       simResults.push({ homeId: f.homeId, awayId: f.awayId, homeGoals: hg, awayGoals: ag });
     });
@@ -6504,7 +6540,7 @@ async function runMC() {
   // chunked loop when Workers are blocked (some CSP setups) or error.
   const expIdx = _expectedOrder();
   _expIdxRun = expIdx; _fallbackChaos = null;
-  const par = await _mcParallel(TOTAL, base, STATE.results, unplayed, sigScale, expIdx, setBar);
+  const par = await _mcParallel(TOTAL, base, STATE.results, unplayed, sigs, expIdx, setBar);
   if (par) {
     N = par.N;
     TEAMS.forEach(t => {
@@ -6517,7 +6553,7 @@ async function runMC() {
       const stop = Math.min(N + CHUNK, TOTAL);
       while (N < stop) {
         const G = {};
-        TEAMS.forEach(t => { G[t.id] = [gaussRand(), gaussRand(), gaussRand()]; });
+        TEAMS.forEach(t => { G[t.id] = [gaussRand(), gaussRand()]; });
         runOne(G, 1); runOne(G, -1); N += 2;
       }
       setBar(N);
@@ -6613,7 +6649,7 @@ async function runMC() {
     `<span style="color:var(--text-secondary)">(±${mcMargin}pp Monte-Carlo margin, antithetic variates` +
     `${_mcParallelUsed ? ', run in parallel across cores' : ''})</span>. ` +
     `Teams in red have >50% probability of relegation. ` +
-    `<em style="color:var(--text-secondary)">Correlated log-normal noise (promoted sides wider) + Dixon-Coles, tuned against 2025/26.</em>`;
+    `<em style="color:var(--text-secondary)">Dixon-Coles fit on goals + shots on target; each side's noise from its own rating uncertainty, plus weekly drift. Replayed over 18 seasons.</em>`;
 
   drawProjectedFinish(stat);
   drawRunIn();
@@ -7840,14 +7876,13 @@ function _survSetup() {
   const played = playedSet();
   const unplayed = ALL_FIXTURES.filter(f => !played.has(f.homeId + ':' + f.awayId));
   if (!unplayed.length) return null;
-  const base = {}; TEAMS.forEach(t => base[t.id] = getTeamRatings(t.id));
-  const remFrac = unplayed.length / ALL_FIXTURES.length;
+  const base = {}; TEAMS.forEach(t => base[t.id] = getSeasonRatings(t.id));
   const curPts = {}; buildTable(STATE.results).forEach(r => curPts[r.id] = r.pts);
   const teamRel = {}, teamPts = {};
   TEAMS.forEach(t => { teamRel[t.id] = 0; teamPts[t.id] = 0; });
   return {
     unplayed, base, curPts, teamRel, teamPts,
-    sigScale: 0.85 + 0.45 * remFrac,
+    sigs: simSigmas(unplayed.length),
     firstMW: getCurrentMatchweek(),
     done: 0, survBase: 0, safetySum: 0,
     safetyHist: new Array(PTS_HIST_LEN).fill(0),   // 17th-place points, offset by PTS_HIST_MIN
@@ -7856,17 +7891,10 @@ function _survSetup() {
 }
 
 function _survBatch(st, count) {
-  const { unplayed, base, sigScale, acc } = st;
+  const { unplayed, base, sigs, acc } = st;
   for (let sN = 0; sN < count; sN++) {
     const r = {};
-    TEAMS.forEach(t => {
-      const sig = teamSigma(t.id);
-      const form = Math.exp(gaussRand() * sig.form * sigScale);
-      r[t.id] = {
-        atk: base[t.id].atk * form * Math.exp(gaussRand() * sig.ind * sigScale),
-        def: base[t.id].def / form * Math.exp(gaussRand() * sig.ind * sigScale),
-      };
-    });
+    TEAMS.forEach(t => { r[t.id] = drawStrength(base[t.id], sigs[t.id], gaussRand(), gaussRand()); });
     const sim = [...STATE.results];
     const outs = new Array(unplayed.length);
     unplayed.forEach((f, i) => {
@@ -8227,16 +8255,12 @@ function _whatIfSurvival(extra) {
   const played = playedSet();
   const unplayed = ALL_FIXTURES.filter(f => { const k = f.homeId + ':' + f.awayId; return !played.has(k) && !forced.has(k); });
   const baseResults = [...STATE.results, ...extra];
-  const base = {}; TEAMS.forEach(t => base[t.id] = getTeamRatings(t.id));
-  const remFrac = unplayed.length / ALL_FIXTURES.length, sigScale = 0.85 + 0.45 * remFrac;
+  const base = {}; TEAMS.forEach(t => base[t.id] = getSeasonRatings(t.id));
+  const sigs = simSigmas(unplayed.length);
   let surv = 0;
   for (let s = 0; s < N; s++) {
     const r = {};
-    TEAMS.forEach(t => {
-      const sig = teamSigma(t.id), form = Math.exp(gaussRand() * sig.form * sigScale);
-      r[t.id] = { atk: base[t.id].atk * form * Math.exp(gaussRand() * sig.ind * sigScale),
-                  def: base[t.id].def / form * Math.exp(gaussRand() * sig.ind * sigScale) };
-    });
+    TEAMS.forEach(t => { r[t.id] = drawStrength(base[t.id], sigs[t.id], gaussRand(), gaussRand()); });
     const sim = [...baseResults];
     unplayed.forEach(f => {
       const h = r[f.homeId], a = r[f.awayId];
@@ -8347,15 +8371,14 @@ function renderXGTable() {
 // ═══════════════════════════════════════════════════
 // SETTINGS (#5) — tune model params live
 // ═══════════════════════════════════════════════════
-const _SET_DEFAULTS = { SIGMA_FORM: 0.13, SIGMA_IND: 0.08, HOME_ATK: 1.11, AWAY_ATK: 0.89, DC_RHO: -0.13, SAFETY_PCT: 0.75, SURV_N: 50000 };
-function _setGet(n) { return ({ SIGMA_FORM, SIGMA_IND, HOME_ATK, AWAY_ATK, DC_RHO, SAFETY_PCT, SURV_N })[n]; }
+// Home/away rates are fitted from the results (dcFit), so they are not sliders.
+const _SET_DEFAULTS = { DC_DOUBT: 0.60, DC_DRIFT: 0.01, DC_RHO: -0.05, SAFETY_PCT: 0.75, SURV_N: 50000 };
+function _setGet(n) { return ({ DC_DOUBT, DC_DRIFT, DC_RHO, SAFETY_PCT, SURV_N })[n]; }
 function survSetParam(n, v) {
   v = parseFloat(v);
   switch (n) {
-    case 'SIGMA_FORM': SIGMA_FORM = v; break;
-    case 'SIGMA_IND':  SIGMA_IND = v; break;
-    case 'HOME_ATK':   HOME_ATK = v; break;
-    case 'AWAY_ATK':   AWAY_ATK = v; break;
+    case 'DC_DOUBT':   DC_DOUBT = v; break;
+    case 'DC_DRIFT':   DC_DRIFT = v; break;
     case 'DC_RHO':     DC_RHO = v; break;
     case 'SAFETY_PCT': SAFETY_PCT = v; break;
     case 'SURV_N':     SURV_N = Math.round(v); break;
@@ -8369,10 +8392,8 @@ function renderSettings() {
   const body = document.getElementById('settings-body');
   if (!body) return;
   const sliders = [
-    ['SIGMA_FORM', 'Season form σ (correlated)', 0, 0.30, 0.01],
-    ['SIGMA_IND', 'Independent atk/def σ', 0, 0.20, 0.01],
-    ['HOME_ATK', 'Home attack ×', 1.0, 1.3, 0.01],
-    ['AWAY_ATK', 'Away attack ×', 0.7, 1.0, 0.01],
+    ['DC_DOUBT', 'Share of fit uncertainty simulated', 0, 1.5, 0.05],
+    ['DC_DRIFT', 'Weekly strength drift (log σ)', 0, 0.05, 0.005],
     ['DC_RHO', 'Dixon-Coles ρ', -0.25, 0.05, 0.01],
     ['SAFETY_PCT', 'Safety-line percentile', 0.5, 0.95, 0.05],
     ['SURV_N', 'Survival sim count', 5000, 50000, 5000],
@@ -8380,7 +8401,7 @@ function renderSettings() {
   body.innerHTML = `
     <div style="font-size:0.8rem;color:var(--text-secondary);margin-bottom:14px">
       Tune the simulation model. Changes apply to the <strong>next</strong> run (League Odds / Survival).
-      Values were tuned empirically (see backtest.py / tune.py) — Reset restores them.
+      Defaults come from the 18-season replay in method_compare.py — Reset restores them.
     </div>
     ${sliders.map(([n, label, min, max, step]) => {
       const v = _setGet(n);
