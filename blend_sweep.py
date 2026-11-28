@@ -57,6 +57,9 @@ def build_contexts():
             "i": i, "y": y, "teams": teams, "promoted": promoted,
             "prior_mult": {t: (v[0] / mc.LEAGUE_AVG, v[1] / mc.LEAGUE_AVG) for t, v in prior.items()},
             "mu0": (np.mean([m["hg"] for m in last]), np.mean([m["ag"] for m in last])),
+            # home / away rates averaged over the last 3 seasons (an anchor option)
+            "mu0_3": (np.mean([m["hg"] for s3 in seasons[i - 3:i] for m in s3]),
+                      np.mean([m["ag"] for s3 in seasons[i - 3:i] for m in s3])),
             "r0": mc.sot_rate(last), "actual": mc.positions(S, teams), "weeks": [], "cps": [],
         }
         weeks = {}
@@ -72,22 +75,25 @@ def build_contexts():
     return ctxs
 
 
-def _fit(ctx, played, cut, w):
+def _fit(ctx, played, cut, w, wd=None, k_home=1.0, lam_ha=None, anchor="last",
+         half_life=mc.APP_HALF_LIFE, lam=5.0, hist_mult=mc.APP_HIST_MULT, **_):
+    mu0 = ctx["mu0"] if anchor == "last" else ctx["mu0_3"]
     return mc.dcp_fit(played, cut, ctx["y"], ctx["prior_mult"], ctx["promoted"],
-                      ctx["mu0"], ctx["r0"], 5.0, w_goals=w)
+                      mu0, ctx["r0"], lam, w_goals=w, w_goals_def=wd,
+                      k_home=k_home, lam_ha=lam_ha, half_life=half_life, hist_mult=hist_mult)
 
 
-def score_games(ctxs, w):
+def score_games(ctxs, w, wd=None, **hk):
     """Per-game arrays (RPS, W/D/L log-loss, exact-score log-loss) + season tags."""
     rps, ll3, llx, tag = [], [], [], []
     for ctx in ctxs:
         for cut, played, games in ctx["weeks"]:
-            f = _fit(ctx, played, cut, w)
+            f = _fit(ctx, played, cut, w, wd, **hk)
             for m in games:
                 ih, ia = f["ix"][m["home"]], f["ix"][m["away"]]
-                lh = f["mu_h"] * f["atk"][ih] * f["dfn"][ia]
-                la = f["mu_a"] * f["atk"][ia] * f["dfn"][ih]
-                M = mc.score_matrix(lh, la, mc.RHO_FIXED, False)
+                lh = f["mu_h"] * f["atk"][ih] * f["dfn"][ia] * f["hA"][ih]
+                la = f["mu_a"] * f["atk"][ia] * f["dfn"][ih] * f["hD"][ih]
+                M = mc.score_matrix(lh, la, hk.get("rho", mc.RHO_FIXED), False)
                 p = (np.tril(M, -1).sum(), np.trace(M), np.triu(M, 1).sum())
                 o = mc.result(m)
                 rps.append(mc.rps3(p, o))
@@ -97,7 +103,7 @@ def score_games(ctxs, w):
     return np.array(rps), np.array(ll3), np.array(llx), np.array(tag)
 
 
-def score_finish(ctxs, w, sims, seed=2026):
+def score_finish(ctxs, w, sims, seed=2026, wd=None, **hk):
     """Mean finishing-position RPS from 1 Nov and from 1 Mar, plus the share of
     real finishes in the outer tenths (honest = 20%). Common random numbers:
     each checkpoint's generator is seeded the same for every weight."""
@@ -105,18 +111,21 @@ def score_finish(ctxs, w, sims, seed=2026):
     for ctx in ctxs:
         teams = ctx["teams"]
         for k, cut, played, remaining in ctx["cps"]:
-            f = _fit(ctx, played, cut, w)
+            f = _fit(ctx, played, cut, w, wd, **hk)
             rng = np.random.default_rng([seed, ctx["i"], k])
             ba = np.array([f["atk"][f["ix"][t]] for t in teams])
             bd = np.array([f["dfn"][f["ix"][t]] for t in teams])
-            extra = mc.DRIFT ** 2 * (len(remaining) / 10) / 3
-            sa = np.sqrt((mc.DOUBT * np.array([f["se_a"][f["ix"][t]] for t in teams])) ** 2 + extra)
-            sd = np.sqrt((mc.DOUBT * np.array([f["se_d"][f["ix"][t]] for t in teams])) ** 2 + extra)
+            drift, doubt = hk.get("drift", mc.DRIFT), hk.get("doubt", mc.DOUBT)
+            extra = drift ** 2 * (len(remaining) / 10) / 3
+            sa = np.sqrt((doubt * np.array([f["se_a"][f["ix"][t]] for t in teams])) ** 2 + extra)
+            sd = np.sqrt((doubt * np.array([f["se_d"][f["ix"][t]] for t in teams])) ** 2 + extra)
             atk = ba * np.exp(rng.standard_normal((sims, len(teams))) * sa)
             dfn = bd * np.exp(rng.standard_normal((sims, len(teams))) * sd)
             mh, ma = f["mu_h"], f["mu_a"]
             pos = mc.simulate(teams, played, remaining, atk, dfn,
-                              lambda ha, hd, aa, ad: (mh * ha * ad, ma * aa * hd), rng, False, 0.0)
+                              lambda ha, hd, aa, ad: (mh * ha * ad, ma * aa * hd), rng, False, 0.0,
+                              home_adj=(np.array([f["hA"][f["ix"][t]] for t in teams]),
+                                        np.array([f["hD"][f["ix"][t]] for t in teams])))
             for j, t in enumerate(teams):
                 a = ctx["actual"][t]; col = pos[:, j]
                 out[k].append(mc._pos_rps(np.bincount(col, minlength=21)[1:] / sims, a))

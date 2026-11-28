@@ -71,13 +71,18 @@ home xG = μ_home × atk_H × def_A        away xG = μ_away × atk_A × def_H
   noise-scale tweaks all looked better on the fit seasons and did no better — or
   worse — on the test seasons, so the round blends stay (`blend_sweep.py`,
   `calibrate.py`).
-- Older games count for less — **half weight after 120 days**.
+- Older games count for less — **half weight after 240 days**.
 - Every side is **shrunk toward a target** with pseudo-games: 5 toward average,
-  plus — standing in for the seasons before — as many toward its pre-season
-  prior as those seasons would weigh under the half-life (~7 games at
-  1 November, ~3 by March). Promoted sides, with no top-flight history, get
+  plus — standing in for the seasons before — ×0.75 as many toward its
+  pre-season prior as those seasons would weigh under the half-life (~18 games
+  at 1 November, ~13 by March). Promoted sides, with no top-flight history, get
   only the 5, so their results take over quickly.
 - A fixed low-score correction ρ = −0.05.
+- Half-life and prior weight were tuned **together** by coordinate descent
+  (`param_sweep.py`); one at a time they overlap and overshoot. Both models
+  converged on 240 days / ×0.75. Held out, single games tied and final
+  positions improved slightly (0.06777 vs 0.06811, not significant). Shrinkage,
+  ρ, drift and the share of uncertainty simulated stayed where they were.
 
 Season simulations draw each side's strengths from **the fit's own
 uncertainty** (×0.6) plus ~1% a week of drift, so a team rated on few or
@@ -106,6 +111,32 @@ seasons that played no part in choosing anything:
 
 Over all 18 seasons (2008/09–2025/26) the fit was better in 14–16 of them,
 depending on the measure.
+
+**Forward test.** The replay only covers past seasons, so the app also tests
+itself on the live one. On every visit the match model's prediction for each
+unplayed fixture goes to `forward.json` through `/api/forward`, and the server
+freezes it as soon as that result is recorded. Each full simulation also logs
+every team's finishing distribution, kept once per games-played count and
+scored when the season ends. Settings → *Model check* scores the frozen
+predictions against the bookmakers. It also shows a reconstruction of every game
+so far, re-predicted from only the results before it: 0.2096 against the
+bookmakers' 0.2088 over the first 110 games, on a season the model was never
+tuned on. After any model change, its *Rebuild Hull odds history* button
+re-simulates the season as it stood after each matchweek, so the trend chart
+uses one model.
+
+**Tried and rejected** (fit/test split; each did no better, or worse, on the
+held-out seasons for both models):
+
+- Separate goals:SoT blends for attack and defence (`att_def_sweep.py`).
+- Home advantage (`home_sweep.py`). The league home/away rates are fitted each
+  season, pulled toward last season's with a weight that fades as games are
+  played. Alternatives tested: anchoring to a 3-season average, anchors from
+  free to fixed, and per-team home advantage. A fixed home rate was worst held
+  out (+0.0008 single-game RPS): home advantage moves too much between seasons
+  (home/away goals 1.01 with no crowds in 2020/21, 1.06–1.35 since), so the
+  rate has to adapt. Letting it run free with no anchor was worse on the fit
+  seasons too.
 
 Mismatch damping and the 2–2/0–1 scoreline boosts were dropped: on top of the
 fit, damping made single games worse (0.1993 → 0.2019) and the boosts made both
@@ -158,6 +189,9 @@ only the code here is MIT-licensed.
 |---|---|
 | `blend_sweep.py` | narrows the goals : SoT blend for each model on fit seasons, scores it on held-out seasons |
 | `calibrate.py` | temperature (match) and noise-scale (season) adjustments, fit/test split |
+| `att_def_sweep.py` | separate attack / defence blends, fit/test split (rejected) |
+| `home_sweep.py` | home-advantage anchor and per-team home advantage, fit/test split (rejected) |
+| `param_sweep.py` | half-life, shrinkage, prior weight, ρ, drift and uncertainty share, by coordinate descent, fit/test split |
 | `method_compare.py` | replays 18 PL seasons: the live Dixon-Coles fit vs the previous model, calibration, RPS, relegation reliability, single games vs bookmakers |
 | `prior_backtest.py` | scores pre-season priors on a held-out season |
 | `backtest.py` | match- and table-level walk-forward of the **previous** blend model, on-field skill benchmark |

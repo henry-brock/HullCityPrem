@@ -61,6 +61,77 @@ def post_state():
         return jsonify({"error": str(exc)}), 500
 
 
+# ── forward test ─────────────────────────────────────────────────────────
+# The model's predictions, logged BEFORE results exist and then frozen, so
+# this season can be scored as a true out-of-sample test — immune to later
+# changes in the code or its constants. The lock is enforced here, not in the
+# browser: a match prediction is refused once that result is in data.json, and
+# a season snapshot is kept only for the first run at each games-played count.
+FORWARD = ROOT / "forward.json"
+_forward_lock = threading.Lock()
+
+
+def _forward_load() -> dict:
+    try:
+        d = json.loads(FORWARD.read_text())
+    except (FileNotFoundError, json.JSONDecodeError):
+        d = {}
+    d.setdefault("matches", {}); d.setdefault("season", {})
+    return d
+
+
+def _num(x):
+    return float(x) if isinstance(x, (int, float)) and x == x else None
+
+
+@app.route("/api/forward", methods=["GET"])
+def get_forward():
+    return jsonify(_forward_load())
+
+
+@app.route("/api/forward", methods=["POST"])
+def post_forward():
+    try:
+        data = request.get_json(force=True, silent=True) or {}
+        results = _load().get("results", [])
+        played = {f"{r.get('homeId')}:{r.get('awayId')}" for r in results}
+        now = time.strftime("%Y-%m-%dT%H:%M:%S")
+        added = updated = locked = 0
+        with _forward_lock:
+            fwd = _forward_load()
+            for e in data.get("matches", []):
+                key = f"{e.get('homeId')}:{e.get('awayId')}"
+                p = [_num(e.get(k)) for k in ("pH", "pD", "pA")]
+                if key in played:
+                    locked += 1            # result exists — prediction frozen
+                    continue
+                if None in p or abs(sum(p) - 1) > 1e-3:
+                    continue
+                entry = {"homeId": e["homeId"], "awayId": e["awayId"],
+                         "pH": p[0], "pD": p[1], "pA": p[2],
+                         "xgH": _num(e.get("xgH")), "xgA": _num(e.get("xgA")),
+                         "basedOn": len(results), "version": str(e.get("version", ""))[:60],
+                         "loggedAt": now}
+                if key in fwd["matches"]:
+                    updated += 1
+                else:
+                    added += 1
+                fwd["matches"][key] = entry
+            snap = data.get("season")
+            gp = str(len(results))
+            if isinstance(snap, dict) and gp not in fwd["season"] and isinstance(snap.get("teams"), dict):
+                fwd["season"][gp] = {"version": str(snap.get("version", ""))[:60], "loggedAt": now,
+                                     "teams": {t: [round(float(v), 5) for v in dist][:20]
+                                               for t, dist in snap["teams"].items()
+                                               if isinstance(dist, list) and len(dist) == 20}}
+            tmp = FORWARD.with_suffix(".json.tmp")
+            tmp.write_text(json.dumps(fwd))
+            os.replace(tmp, FORWARD)
+        return jsonify({"ok": True, "added": added, "updated": updated, "locked": locked})
+    except Exception as exc:
+        return jsonify({"error": str(exc)}), 500
+
+
 @app.route("/api/deductions", methods=["GET"])
 def get_deductions():
     """Read-only here — deductions are added and removed from admin.py."""

@@ -2474,6 +2474,10 @@
       </div>
       <div id="settings-body" style="padding:16px"></div>
     </div>
+    <div class="card" style="margin-top:16px">
+      <div class="card-header"><span class="card-title">Model check — this season</span></div>
+      <div id="modelcheck-body" style="padding:16px"></div>
+    </div>
   </section>
 
   <!-- ═══ PL 2026/27 ANALYSIS ═══ -->
@@ -2905,7 +2909,13 @@ function _ptsBin(p) { return Math.min(PTS_HIST_LEN - 1, Math.max(0, p - PTS_HIST
 const MU_HOME0       = 1.526;  // home goals per game
 const MU_AWAY0       = 1.224;  // away goals per game
 const GOALS_PER_SOT0 = 0.328;  // goals per shot on target
-const DC_HALF_LIFE   = 120;    // days: a game counts half as much 120 days on
+const DC_HALF_LIFE   = 240;    // days: a game counts half as much 240 days on
+const DC_HIST_MULT   = 0.75;   // × the history pseudo-games (the prior's weight)
+// Half-life and prior weight tuned together by coordinate descent on 2008/09–
+// 2019/20 (param_sweep.py; one at a time they overshoot). Both models
+// converged on 240 d / ×0.75. Held out (2020/21–2025/26): single games tied
+// (0.20447 vs 0.20446), final positions better (0.06777 vs 0.06811, not
+// significant). Drift, uncertainty share, shrinkage and rho stay as they were.
 // Two models, one fit each, differing only in how much a game's rate leans
 // on goals versus shots on target (rate = w·goals + (1−w)·SoT-implied goals):
 //   MATCH  — single games: match predictor, score grid, Live tab, full-time
@@ -2921,6 +2931,9 @@ const DC_HALF_LIFE   = 120;    // days: a game counts half as much 120 days on
 // (0.0526 vs 0.0532 from 1 March, 5/6; 0.0840 vs 0.0881 from 1 November, 4/6).
 const DC_W_GOALS_MATCH  = 0.60;   // 60% goals / 40% SoT
 const DC_W_GOALS_SEASON = 0.40;   // 40% goals / 60% SoT
+// Stamped on every forward-test prediction (see forwardLog). Bump it whenever
+// the model or its constants change, so the log shows which model said what.
+const MODEL_VERSION = 'dc3 match60/season40 hl240 hist0.75 (2026-11-28)';
 const DC_LAMBDA      = 5;      // pseudo-games pulling every team to average
 let   DC_DOUBT       = 0.60;   // share of the fit's own uncertainty simulated
 let   DC_DRIFT       = 0.01;   // log-strength drift per week, simulated
@@ -3060,7 +3073,7 @@ function computeStrength(atk, def) {
 //    plays exactly at a target: DC_LAMBDA toward average, plus — standing in
 //    for the seasons before, which the browser doesn't hold — as many games
 //    toward its pre-season prior (baseAtk/baseDef) as those seasons would
-//    weigh under the half-life (histWeight: ~7 at 1 Nov, ~3 by 1 Mar).
+//    weigh under the half-life, × DC_HIST_MULT (~18 at 1 Nov, ~13 by 1 Mar).
 //    Promoted sides have no top-flight history, so they get DC_LAMBDA toward
 //    their Championship-scaled prior only, and their results take over fast.
 //  * The same machinery gives each rating a standard error, which drives
@@ -3105,7 +3118,7 @@ function dcFit(results, wGoals) {
   games.forEach(r => { const d = _resultDate(r.date); if (d > ref) ref = d; });
   if (!isFinite(ref)) ref = Date.now();
 
-  const lh = histWeight(ref);
+  const lh = histWeight(ref) * DC_HIST_MULT;
   const L = new Float64Array(T), ta = new Float64Array(T), td = new Float64Array(T);
   TEAMS.forEach((t, k) => {
     const pa = t.baseAtk / LEAGUE_AVG, pd = t.baseDef / LEAGUE_AVG;
@@ -3199,6 +3212,173 @@ function getTeamRatings(teamId, results, model = 'match') {
 // Ratings for anything that plays out the rest of the season (the season model).
 function getSeasonRatings(teamId, results) {
   return getTeamRatings(teamId, results, 'season');
+}
+
+// ─── Forward test ───────────────────────────────────────────────────────
+// The replay (method_compare.py) tests the model on past seasons; this tests
+// it on the one being played. On every load the match model's prediction for
+// each unplayed fixture is sent to /api/forward, which overwrites it until
+// that result exists and then refuses to touch it — so each logged prediction
+// is what the model said before the match, whatever the code says later.
+function _forwardPost(body) {
+  return fetch('/api/forward', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                                 body: JSON.stringify(body) })
+    .then(r => r.ok ? r.json() : null).catch(() => null);
+}
+
+function _matchProbs(homeId, awayId, results) {
+  const [xgH, xgA] = matchXG(getTeamRatings(homeId, results), getTeamRatings(awayId, results));
+  const { homeWin, draw } = matrixOutcome(scoreMatrix(xgH, xgA));
+  return { pH: homeWin, pD: draw, pA: Math.max(0, 1 - homeWin - draw), xgH, xgA };
+}
+
+function forwardLog() {
+  if (!ALL_FIXTURES.length) return;
+  const played = playedSet();
+  const matches = ALL_FIXTURES.filter(f => !played.has(f.homeId + ':' + f.awayId))
+    .map(f => ({ homeId: f.homeId, awayId: f.awayId, version: MODEL_VERSION,
+                 ..._matchProbs(f.homeId, f.awayId) }));
+  if (matches.length) _forwardPost({ matches });
+}
+
+// Bookmaker H/D/A probabilities for a played match, margin removed.
+function _bookProbs(r) {
+  const o = r.odds || {};
+  for (const src of [o.avg, o.b365, o.pinnacle]) {
+    if (src && src.h > 1 && src.d > 1 && src.a > 1) {
+      const s = 1 / src.h + 1 / src.d + 1 / src.a;
+      return [1 / src.h / s, 1 / src.d / s, 1 / src.a / s];
+    }
+  }
+  return null;
+}
+
+function _scoreWDL(p, r) {
+  const o = r.homeGoals > r.awayGoals ? 0 : r.homeGoals === r.awayGoals ? 1 : 2;
+  const c1 = p[0] - (o === 0), c2 = p[0] + p[1] - (o <= 1);
+  return { rps: (c1 * c1 + c2 * c2) / 2, ll: -Math.log(Math.max(p[o], 1e-12)) };
+}
+
+// Rebuild Hull's odds history (STATE.mcHistory) with TODAY's model. Each point
+// was saved by whatever model was live at the time, so after a model change
+// the trend chart mixes models. For every completed matchweek k this refits
+// the season model on only the results from gameweeks ≤ k, simulates the rest
+// of the season from there, and records Hull's odds — plus one point for the
+// current state — then replaces the stored history.
+async function rebuildMcHistory(perPoint = 100000, onStep = () => {}) {
+  const idx = _fixtureIndex();
+  const lastMW = Math.floor(Math.max(0, ...STATE.results.map(r => idx[r.homeId + ':' + r.awayId] ?? -1)) / 10) + 1;
+  const cuts = [];
+  for (let k = 1; k <= lastMW; k++) {
+    const sub = STATE.results.filter(r => (idx[r.homeId + ':' + r.awayId] ?? 1e9) < 10 * k);
+    if (sub.length && (!cuts.length || sub.length > cuts[cuts.length - 1].length)) cuts.push(sub);
+  }
+  if (!cuts.length || cuts[cuts.length - 1].length < STATE.results.length) cuts.push(STATE.results.slice());
+  const hist = [];
+  for (let c = 0; c < cuts.length; c++) {
+    const sub = cuts[c];
+    const done = new Set(sub.map(r => r.homeId + ':' + r.awayId));
+    const unplayed = ALL_FIXTURES.filter(f => !done.has(f.homeId + ':' + f.awayId));
+    const base = {}; TEAMS.forEach(t => { base[t.id] = getSeasonRatings(t.id, sub); });
+    const acc = await _mcParallel(perPoint, base, sub, unplayed, simSigmas(unplayed.length, sub),
+                                  _expectedOrder(), () => {});
+    if (!acc) throw new Error('simulation workers unavailable');
+    const pc = acc.posCount.hull, n = acc.N;
+    const pct = (lo, hi) => { let x = 0; for (let q = lo; q <= hi; q++) x += pc[q]; return Math.round(x / n * 100); };
+    const gp = sub.length;
+    hist.push({ gp, mw: Math.ceil(gp / 10) || 0, rel: pct(18, 20), cl: pct(1, 5),
+                el: pct(6, 7), uecl: pct(8, 8), title: pct(1, 1), model: MODEL_VERSION });
+    onStep(c + 1, cuts.length, hist[hist.length - 1]);
+  }
+  STATE.mcHistory = hist;
+  saveState();
+  return hist;
+}
+
+async function _rebuildHistoryClick(btn) {
+  btn.disabled = true;
+  const msg = document.getElementById('rebuild-msg');
+  try {
+    const h = await rebuildMcHistory(100000, (i, n, e) => {
+      if (msg) msg.textContent = `Simulating ${i} / ${n} (${e.gp} games played: Hull relegated ${e.rel}%)…`;
+    });
+    if (msg) msg.textContent = `Rebuilt ${h.length} points with ${MODEL_VERSION}.`;
+    toast('Hull odds history rebuilt with the current model');
+  } catch (e) {
+    if (msg) msg.textContent = 'Rebuild failed: ' + e.message;
+  } finally { btn.disabled = false; }
+}
+
+async function renderModelCheck() {
+  const body = document.getElementById('modelcheck-body');
+  if (!body) return;
+  body.innerHTML = '<div style="color:var(--text-secondary);font-size:0.85rem">Scoring…</div>';
+  let fwd = { matches: {}, season: {} };
+  try { const r = await fetch('/api/forward'); if (r.ok) fwd = await r.json(); } catch (e) {}
+
+  // Each row: model, bookmakers and an even guess scored on the SAME games
+  // (only games with bookmaker odds, so the comparison is like for like).
+  const score = (pairs) => {
+    const acc = { n: 0, m: [0, 0], b: [0, 0], e: [0, 0] };
+    pairs.forEach(([p, r]) => {
+      const bk = _bookProbs(r);
+      if (!bk) return;
+      const sm = _scoreWDL(p, r), sb = _scoreWDL(bk, r), se = _scoreWDL([1 / 3, 1 / 3, 1 / 3], r);
+      acc.n++; acc.m[0] += sm.rps; acc.m[1] += sm.ll; acc.b[0] += sb.rps; acc.b[1] += sb.ll;
+      acc.e[0] += se.rps; acc.e[1] += se.ll;
+    });
+    return acc;
+  };
+
+  // 1. Logged before the result: the true forward test.
+  const byKey = {}; STATE.results.forEach(r => { byKey[r.homeId + ':' + r.awayId] = r; });
+  const logged = Object.entries(fwd.matches || {}).filter(([k]) => byKey[k])
+    .map(([k, e]) => [[e.pH, e.pD, e.pA], byKey[k]]);
+  const pending = Object.keys(fwd.matches || {}).filter(k => !byKey[k]).length;
+  const L = score(logged);
+
+  // 2. Reconstructed: every game so far, re-predicted from only the results
+  //    before it with today's model. Honest about information (no result is
+  //    used before it happened) and the model was tuned only on 2025/26 and
+  //    earlier — but it is today's code, so the log above is the stricter test.
+  const recon = STATE.results.map(r => {
+    const p = _matchProbs(r.homeId, r.awayId, _resultsBefore(r.homeId + ':' + r.awayId));
+    return [[p.pH, p.pD, p.pA], r];
+  });
+  const R = score(recon);
+
+  const row = (label, a) => {
+    if (!a.n) return `<tr><td>${label}</td><td colspan="5" style="color:var(--text-secondary)">no scored games yet</td></tr>`;
+    const f = (x) => (x / a.n).toFixed(4);
+    const better = a.m[0] < a.b[0];
+    return `<tr><td>${label}</td><td style="text-align:right">${a.n}</td>
+      <td style="text-align:right;font-weight:700;color:${better ? '#00ff85' : '#F5A12D'}">${f(a.m[0])}</td>
+      <td style="text-align:right">${f(a.b[0])}</td><td style="text-align:right">${f(a.e[0])}</td>
+      <td style="text-align:right">${f(a.m[1])} / ${f(a.b[1])}</td></tr>`;
+  };
+  const snaps = Object.keys(fwd.season || {}).length;
+  body.innerHTML = `
+    <table class="pr-tbl" style="width:100%;font-size:0.85rem">
+      <thead><tr><th style="text-align:left">Single games</th><th>Games</th><th>Model RPS</th>
+        <th>Bookmakers</th><th>Even guess</th><th>Log-loss model / books</th></tr></thead>
+      <tbody>${row('Logged before the result', L)}${row('Reconstructed, whole season so far', R)}</tbody>
+    </table>
+    <div style="margin-top:12px;font-size:0.78rem;color:var(--text-secondary);line-height:1.5">
+      RPS: lower is better (0 is perfect). Model = the match model; bookmakers = average odds with
+      the margin removed; only games with odds are scored. <strong>Logged</strong> predictions were
+      stored before each result existed and are frozen by the server — the true forward test.
+      <strong>Reconstructed</strong> re-predicts every game from the results before it with today's
+      model: no hindsight about results, but today's code.<br>
+      ${pending} upcoming fixtures have a live prediction logged (refreshed each visit until the result).
+      ${snaps} season snapshot${snaps === 1 ? '' : 's'} logged — where teams finish is scored once the season ends.
+      Model: <code>${MODEL_VERSION}</code>.
+    </div>
+    <div style="margin-top:14px;display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+      <button class="btn btn-ghost" style="font-size:0.78rem;padding:6px 12px"
+        onclick="_rebuildHistoryClick(this)">Rebuild Hull odds history with this model</button>
+      <span id="rebuild-msg" style="font-size:0.78rem;color:var(--text-secondary)">
+        Re-simulates the season as it stood after each matchweek, so the trend chart uses one model.</span>
+    </div>`;
 }
 
 // Dixon-Coles: xG = league home/away rate × attack × opponent defence (matchXG).
@@ -3840,7 +4020,7 @@ const TAB_INIT = {
   scoutpick:     () => loadScout('scoutpick'),
   rivals:        () => renderRivals(),
   ifsafe:        () => renderIfSafe(),
-  settings:      () => renderSettings(),
+  settings:      () => { renderSettings(); renderModelCheck(); },
   nextmatch:     () => initNextMatch(),
 };
 
@@ -6605,6 +6785,10 @@ async function runMC() {
   });
   STATE.mcHistory.sort((a, b) => a.gp - b.gp);
   saveState();
+  // Forward test: every team's finishing distribution, scored at season end.
+  // The server keeps only the first snapshot at each games-played count.
+  _forwardPost({ season: { version: MODEL_VERSION,
+    teams: Object.fromEntries(TEAMS.map(t => [t.id, stat[t.id].dist])) } });
 
   if (par && par.acc) {
     // Wrapped: the survival view is a by-product, so a fault building it must
@@ -8543,6 +8727,7 @@ function initDashboard() { renderDashboard(); }
   updateFixtureBanner();
   populateSelects();
   renderTable();
+  forwardLog();   // forward test: refresh pre-match predictions (server freezes played ones)
   renderResList();
   renderStrTable();
   renderDashboard();

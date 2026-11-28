@@ -81,7 +81,9 @@ PRIOR_DECAY = 0.55           # ratings.py per-season weight
 
 # ── DC settings (as published) ───────────────────────────────────────────
 DC_SEASONS = 3               # this season + the 3 before
-HALF_LIFE = 120              # days
+HALF_LIFE = 120              # days (the reference model's published setting)
+APP_HALF_LIFE = 240          # the app's fit (dcp), tuned by param_sweep.py
+APP_HIST_MULT = 0.75         # the app's prior / history weight multiplier
 W_GOALS = 0.40               # 40% goals, 60% shots on target
 DOUBT = 0.60                 # share of the fit's own uncertainty used
 DRIFT = 0.01                 # per week, log scale
@@ -283,7 +285,7 @@ def dc_fit(hist, cutoff, prior_mult, lam, half_life=HALF_LIFE, w_goals=W_GOALS, 
             "rho": rho, "se_a": se_a, "se_d": se_d}
 
 
-def hist_weight(cutoff, y):
+def hist_weight(cutoff, y, half_life=HALF_LIFE):
     """Effective games one team's previous 3 seasons would carry at `cutoff`
     under the half-life, with each season's 38 games spread evenly from mid
     August to late May. Mirrored by histWeight() in index.html."""
@@ -292,21 +294,31 @@ def hist_weight(cutoff, y):
         a, b = datetime(y - k, 8, 16), datetime(y - k + 1, 5, 20)
         for j in range(38):
             d = a + (b - a) * (j / 37)
-            tot += 0.5 ** ((cutoff - d).days / HALF_LIFE)
+            tot += 0.5 ** ((cutoff - d).days / half_life)
     return tot
 
 
-def dcp_fit(played, cutoff, y, prior_mult, promoted, mu0, r0, lam=5.0, iters=150, w_goals=W_GOALS):
+def dcp_fit(played, cutoff, y, prior_mult, promoted, mu0, r0, lam=5.0, iters=150, w_goals=W_GOALS,
+            w_goals_def=None, k_home=1.0, lam_ha=None, half_life=APP_HALF_LIFE, hist_mult=APP_HIST_MULT):
     """The DC fit as the app runs it: THIS season's games only, with the
     seasons before summarised by the pre-season prior, which carries as many
     pseudo-games as those seasons would weigh (hist_weight). Each team is
     pulled toward  (lam·1 + lam_h·prior) / (lam + lam_h);  promoted sides get
     lam toward their promoted prior and no history. Home/away rates and the
     goals-per-SoT rate are shrunk to last season's the same way. Mirrored
-    by dcFit() in index.html."""
+    by dcFit() in index.html.
+
+    Home-advantage options (defaults reproduce the app exactly):
+      k_home  multiplies the pseudo-matches anchoring the league home/away
+              rates to mu0: 0 = this season's rates alone, large = fixed at mu0.
+      lam_ha  per-team home advantage: each side gets a home-scoring factor hA
+              and a home-conceding factor hD, shrunk to 1 with lam_ha
+              pseudo-games. None = one league-wide home advantage.
+      half_life  days for a game's weight to halve (this season and history).
+      hist_mult  multiplies the history pseudo-games (the prior's weight)."""
     teams = sorted(prior_mult)
     ix = {t: k for k, t in enumerate(teams)}; T = len(teams)
-    lh_ = hist_weight(cutoff, y)
+    lh_ = hist_weight(cutoff, y, half_life) * hist_mult
     lam_h = np.array([0.0 if t in promoted else lh_ for t in teams])
     p_a = np.array([prior_mult[t][0] for t in teams]); p_d = np.array([prior_mult[t][1] for t in teams])
     tgt_a = np.where(lam_h > 0, (lam * 1 + lam_h * p_a) / (lam + lam_h), p_a)
@@ -316,27 +328,42 @@ def dcp_fit(played, cutoff, y, prior_mult, promoted, mu0, r0, lam=5.0, iters=150
     K = lh_ * 10                       # league-level pseudo-matches (20 teams, 2 per match)
     if played:
         hi = np.array([ix[m["home"]] for m in played]); ai = np.array([ix[m["away"]] for m in played])
-        w = 0.5 ** (np.array([(cutoff - m["date"]).days for m in played], float) / HALF_LIFE)
+        w = 0.5 ** (np.array([(cutoff - m["date"]).days for m in played], float) / half_life)
         hg = np.array([m["hg"] for m in played], float); ag = np.array([m["ag"] for m in played], float)
         hst = np.array([m["hst"] for m in played], float); ast = np.array([m["ast"] for m in played], float)
     else:
         hi = ai = np.zeros(0, int); w = hg = ag = hst = ast = np.zeros(0)
     g0 = mu_h0 + mu_a0
     r = ((w * (hg + ag)).sum() + K * g0) / ((w * (hst + ast)).sum() + K * g0 / r0)
-    yh = w_goals * hg + (1 - w_goals) * r * hst
+    # w_goals blends the rate that feeds ATTACK ratings; w_goals_def (default:
+    # the same) the rate that feeds DEFENCE ratings. League rates use the mean.
+    wd = w_goals if w_goals_def is None else w_goals_def
+    yh = w_goals * hg + (1 - w_goals) * r * hst            # attack side
     ya = w_goals * ag + (1 - w_goals) * r * ast
+    yhd = wd * hg + (1 - wd) * r * hst                     # defence side
+    yad = wd * ag + (1 - wd) * r * ast
     bc = lambda idx, v: np.bincount(idx, v, minlength=T)
-    sy_a = bc(hi, w * yh) + bc(ai, w * ya); sy_d = bc(ai, w * yh) + bc(hi, w * ya)
+    sy_a = bc(hi, w * yh) + bc(ai, w * ya); sy_d = bc(ai, w * yhd) + bc(hi, w * yad)
+    y_home_att, y_away_def = yh, yad                       # per-team home factors
+    yh, ya = (yh + yhd) / 2, (ya + yad) / 2
+    Kh = K * k_home
+    hA, hD = np.ones(T), np.ones(T)
     atk, dfn, mu_h, mu_a = tgt_a.copy(), tgt_d.copy(), mu_h0, mu_a0
     for _ in range(iters):
         m0 = (mu_h + mu_a) / 2
-        den_a = bc(hi, w * mu_h * dfn[ai]) + bc(ai, w * mu_a * dfn[hi]) + L * m0
+        eA, eD = hA[hi], hD[hi]
+        den_a = bc(hi, w * mu_h * dfn[ai] * eA) + bc(ai, w * mu_a * dfn[hi] * eD) + L * m0
         atk = (sy_a + L * m0 * tgt_a) / den_a
-        den_d = bc(ai, w * mu_h * atk[hi]) + bc(hi, w * mu_a * atk[ai]) + L * m0
+        den_d = bc(ai, w * mu_h * atk[hi] * eA) + bc(hi, w * mu_a * atk[ai] * eD) + L * m0
         dfn = (sy_d + L * m0 * tgt_d) / den_d
-        mu_h = ((w * yh).sum() + K * mu_h0) / ((w * atk[hi] * dfn[ai]).sum() + K)
-        mu_a = ((w * ya).sum() + K * mu_a0) / ((w * atk[ai] * dfn[hi]).sum() + K)
+        if lam_ha:
+            hA = (bc(hi, w * y_home_att) + lam_ha * m0) / (bc(hi, w * mu_h * atk[hi] * dfn[ai]) + lam_ha * m0)
+            hD = (bc(hi, w * y_away_def) + lam_ha * m0) / (bc(hi, w * mu_a * atk[ai] * dfn[hi]) + lam_ha * m0)
+            eA, eD = hA[hi], hD[hi]
+        mu_h = ((w * yh).sum() + Kh * mu_h0) / ((w * atk[hi] * dfn[ai] * eA).sum() + Kh) if (w.sum() or Kh) else mu_h0
+        mu_a = ((w * ya).sum() + Kh * mu_a0) / ((w * atk[ai] * dfn[hi] * eD).sum() + Kh) if (w.sum() or Kh) else mu_a0
     return {"ix": ix, "atk": atk, "dfn": dfn, "mu_h": mu_h, "mu_a": mu_a, "rho": RHO_FIXED,
+            "hA": hA, "hD": hD,
             "se_a": 1 / np.sqrt(den_a * atk), "se_d": 1 / np.sqrt(den_d * dfn)}
 
 
@@ -398,7 +425,7 @@ def result(m):
 # ═════════════════════════════════════════════════════════════════════════
 # SEASON SIMULATION (vectorised over sims)
 # ═════════════════════════════════════════════════════════════════════════
-def simulate(teams, played, remaining, atk, dfn, xg, rng, boosts, drift=0.0):
+def simulate(teams, played, remaining, atk, dfn, xg, rng, boosts, drift=0.0, home_adj=None):
     """atk/dfn: [S, T] strengths. xg(ha, hd, aa, ad) -> (lh, la). Returns
     finishing positions [S, T], 1 = top."""
     S, T = atk.shape; ix = {t: k for k, t in enumerate(teams)}
@@ -423,6 +450,8 @@ def simulate(teams, played, remaining, atk, dfn, xg, rng, boosts, drift=0.0):
             ha = ha * np.exp(cum_a[:, k, h]); hd = hd * np.exp(cum_d[:, k, h])
             aa = aa * np.exp(cum_a[:, k, a]); ad = ad * np.exp(cum_d[:, k, a])
         lh, la = xg(ha, hd, aa, ad)
+        if home_adj is not None:                 # per-team home factors (hA, hD)
+            lh = lh * home_adj[0][h]; la = la * home_adj[1][h]
         hg = rng.poisson(lh); ag = rng.poisson(la)
         if boosts:   # production's exact mixture (sampleScoreFast)
             e = np.exp(-lh - la)
