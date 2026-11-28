@@ -3265,6 +3265,34 @@ function _scoreWDL(p, r) {
   return { rps: (c1 * c1 + c2 * c2) / 2, ll: -Math.log(Math.max(p[o], 1e-12)) };
 }
 
+// ─── One history point per matchweek ────────────────────────────────────
+// Fixtures are ordered by gameweek then kick-off, 10 per gameweek, so a
+// fixture's index ÷ 10 is its gameweek. The season "is at" the latest
+// gameweek with a game played; that week is complete once all 10 are in.
+// (Games-played ÷ 10 drifts as soon as a match is postponed.)
+function _gameweekOf(r) {
+  const i = _fixtureIndex()[r.homeId + ':' + r.awayId];
+  return i === undefined ? null : Math.floor(i / 10) + 1;
+}
+function matchweekState(results = STATE.results) {
+  let mw = 0;
+  results.forEach(r => { const g = _gameweekOf(r); if (g && g > mw) mw = g; });
+  const played = results.filter(r => _gameweekOf(r) === mw).length;
+  return { mw, played, complete: mw === 0 || played >= 10 };
+}
+// Store `entry` as THE point for its matchweek: a run part-way through a week
+// replaces that week's earlier point, and the run once all 10 are played
+// replaces it for good (the season then moves on to the next week).
+function _upsertHistory(entry) {
+  STATE.mcHistory = (STATE.mcHistory || []).filter(e => e.mw !== entry.mw);
+  STATE.mcHistory.push(entry);
+  STATE.mcHistory.sort((a, b) => a.mw - b.mw);
+}
+function _histLabel(h, short) {
+  if (h.gp === 0 || h.mw === 0) return short ? 'Pre' : 'Pre-season';
+  return `GW${h.mw}` + (h.complete === false ? ` (${h.played ?? '?'}/10)` : '');
+}
+
 // Rebuild Hull's odds history (STATE.mcHistory) with TODAY's model. Each point
 // was saved by whatever model was live at the time, so after a model change
 // the trend chart mixes models. For every completed matchweek k this refits
@@ -3272,17 +3300,18 @@ function _scoreWDL(p, r) {
 // of the season from there, and records Hull's odds — plus one point for the
 // current state — then replaces the stored history.
 async function rebuildMcHistory(perPoint = 100000, onStep = () => {}) {
-  const idx = _fixtureIndex();
-  const lastMW = Math.floor(Math.max(0, ...STATE.results.map(r => idx[r.homeId + ':' + r.awayId] ?? -1)) / 10) + 1;
+  // One point per gameweek k: the results from gameweeks ≤ k, flagged complete
+  // when all 10 of week k are among them. The last is the current state.
+  const { mw: lastMW } = matchweekState();
   const cuts = [];
   for (let k = 1; k <= lastMW; k++) {
-    const sub = STATE.results.filter(r => (idx[r.homeId + ':' + r.awayId] ?? 1e9) < 10 * k);
-    if (sub.length && (!cuts.length || sub.length > cuts[cuts.length - 1].length)) cuts.push(sub);
+    const sub = STATE.results.filter(r => { const g = _gameweekOf(r); return g !== null && g <= k; });
+    const played = sub.filter(r => _gameweekOf(r) === k).length;
+    if (sub.length) cuts.push({ k, sub, played });
   }
-  if (!cuts.length || cuts[cuts.length - 1].length < STATE.results.length) cuts.push(STATE.results.slice());
   const hist = [];
   for (let c = 0; c < cuts.length; c++) {
-    const sub = cuts[c];
+    const { k, sub, played } = cuts[c];
     const done = new Set(sub.map(r => r.homeId + ':' + r.awayId));
     const unplayed = ALL_FIXTURES.filter(f => !done.has(f.homeId + ':' + f.awayId));
     const base = {}; TEAMS.forEach(t => { base[t.id] = getSeasonRatings(t.id, sub); });
@@ -3291,9 +3320,9 @@ async function rebuildMcHistory(perPoint = 100000, onStep = () => {}) {
     if (!acc) throw new Error('simulation workers unavailable');
     const pc = acc.posCount.hull, n = acc.N;
     const pct = (lo, hi) => { let x = 0; for (let q = lo; q <= hi; q++) x += pc[q]; return Math.round(x / n * 100); };
-    const gp = sub.length;
-    hist.push({ gp, mw: Math.ceil(gp / 10) || 0, rel: pct(18, 20), cl: pct(1, 5),
-                el: pct(6, 7), uecl: pct(8, 8), title: pct(1, 1), model: MODEL_VERSION });
+    hist.push({ gp: sub.length, mw: k, played, complete: played >= 10,
+                rel: pct(18, 20), cl: pct(1, 5), el: pct(6, 7), uecl: pct(8, 8),
+                title: pct(1, 1), model: MODEL_VERSION });
     onStep(c + 1, cuts.length, hist[hist.length - 1]);
   }
   STATE.mcHistory = hist;
@@ -6781,15 +6810,15 @@ async function runMC() {
   const mcMargin = (1.96 * Math.sqrt(0.25 / N) * 100).toFixed(2);
   _mcResult = { N, stat, mcMargin };
 
-  // Save Hull City trend snapshot keyed by games played
-  const gp = STATE.results.length, hs = stat['hull'];
-  STATE.mcHistory = (STATE.mcHistory || []).filter(e => e.gp !== gp);
-  STATE.mcHistory.push({
-    gp, mw: Math.ceil(gp / 10) || 0,
+  // Save Hull City's trend snapshot: ONE point per matchweek, replaced by each
+  // run during that week and settled by the run once all 10 games are played.
+  const gp = STATE.results.length, hs = stat['hull'], ws = matchweekState();
+  _upsertHistory({
+    gp, mw: ws.mw, played: ws.played, complete: ws.complete,
     rel: Math.round(hs.rel), cl: Math.round(hs.cl),
     el: Math.round(hs.el), uecl: Math.round(hs.uecl), title: Math.round(hs.title),
+    model: MODEL_VERSION,
   });
-  STATE.mcHistory.sort((a, b) => a.gp - b.gp);
   saveState();
   // Forward test: every team's finishing distribution, scored at season end.
   // The server keeps only the first snapshot at each games-played count.
@@ -7012,7 +7041,7 @@ function drawTrendChart() {
   if (!ctx) return;
   if (trendChart) { trendChart.destroy(); trendChart = null; }
 
-  const labels = history.map(h => h.gp === 0 ? 'Pre-season' : `GW~${h.mw}`);
+  const labels = history.map(h => _histLabel(h, false));
   const ds = (label, key, color) => ({
     label, data: history.map(h => h[key]),
     borderColor: color, backgroundColor: color.replace('1)', '0.08)'),
@@ -8369,7 +8398,7 @@ function renderTrajectory() {
   survTrajChart = new Chart(ctx, {
     type: 'line',
     data: {
-      labels: hist.map(h => h.gp === 0 ? 'Pre' : `GW${h.mw}`),
+      labels: hist.map(h => _histLabel(h, true)),
       datasets: [{ label: 'Survival %', data: hist.map(h => 100 - h.rel),
         borderColor: '#00ff85', backgroundColor: 'rgba(0,255,133,0.08)',
         tension: 0.3, pointRadius: 4, borderWidth: 2, fill: true }],

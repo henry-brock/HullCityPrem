@@ -127,7 +127,10 @@ so far, re-predicted from only the results before it: 0.2096 against the
 bookmakers' 0.2088 over the first 110 games, on a season the model was never
 tuned on. After any model change, its *Rebuild Hull odds history* button
 re-simulates the season as it stood after each matchweek, so the trend chart
-uses one model.
+uses one model. The trend keeps **one point per matchweek** (the fixture list's
+gameweek, not games played ÷ 10, so postponements don't shift it): a run during
+a week replaces that week's point, shown as in progress, e.g. "GW12 (3/10)",
+and the run once all 10 games are played settles it.
 
 **Tried and rejected** (fit/test split; each did no better, or worse, on the
 held-out seasons for both models):
