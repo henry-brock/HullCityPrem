@@ -34,6 +34,8 @@ many pseudo-games as they would weigh under the half-life (hist_weight).
   dcp         that fit, week-by-week random-walk drift in the sims
   dcp+off     that fit, drift folded into one per-team offset   <- PRODUCTION
   dcp+boost   dcp+off plus the 2-2 / 0-1 scoreline boosts (retired)
+  flat        every team at a neutral 1/1, rated from this season and the three before it
+              (no hand-built prior)   <- PRODUCTION from dc5
 
 Backtest caveats (both sides get identical treatment)
   * Production priors come from an Opta composite that only exists from
@@ -95,7 +97,7 @@ REL_BINS = [(0, .05, "Under 5%"), (.05, .2, "5% to 20%"), (.2, .4, "20% to 40%")
             (.4, .6, "40% to 60%"), (.6, .8, "60% to 80%"), (.8, .95, "80% to 95%"),
             (.95, 1.01, "95% and over")]
 ALL_MODELS = ["ours", "ours+sot", "ours+sigma", "ours+both", "dc", "dc+damp",
-              "dcp", "dcp+off", "dcp+boost"]
+              "dcp", "dcp+off", "dcp+boost", "flat"]
 
 
 # ═════════════════════════════════════════════════════════════════════════
@@ -258,7 +260,7 @@ def ours_xg(ha, hd, aa, ad, damp=DAMP):
 # ═════════════════════════════════════════════════════════════════════════
 # DIXON-COLES JOINT FIT
 # ═════════════════════════════════════════════════════════════════════════
-def dc_fit(hist, cutoff, prior_mult, lam, half_life=HALF_LIFE, w_goals=W_GOALS, iters=150):
+def dc_fit(hist, cutoff, prior_mult, lam, half_life=HALF_LIFE, w_goals=W_GOALS, iters=150, fit_rho=True):
     """Weighted multiplicative Poisson fit with a gamma-style shrinkage prior:
     each team carries `lam` pseudo-games against an average side in which it
     performs exactly at its prior. Returns ratings as multiples of average."""
@@ -294,7 +296,7 @@ def dc_fit(hist, cutoff, prior_mult, lam, half_life=HALF_LIFE, w_goals=W_GOALS, 
     # low-score rho on real (integer) scores, given the fitted rates
     lh = mu_h * atk[hi] * dfn[ai]; la = mu_a * atk[ai] * dfn[hi]
     best, rho = -1e18, 0.0
-    for c in np.arange(-0.25, 0.1001, 0.01):
+    for c in (np.arange(-0.25, 0.1001, 0.01) if fit_rho else ()):
         tau = np.ones_like(lh)
         tau = np.where((hg == 0) & (ag == 0), 1 - lh * la * c, tau)
         tau = np.where((hg == 0) & (ag == 1), 1 + lh * c, tau)
@@ -306,7 +308,7 @@ def dc_fit(hist, cutoff, prior_mult, lam, half_life=HALF_LIFE, w_goals=W_GOALS, 
         if ll > best:
             best, rho = ll, float(c)
     return {"ix": ix, "atk": atk, "dfn": dfn, "mu_h": mu_h, "mu_a": mu_a,
-            "rho": rho, "se_a": se_a, "se_d": se_d}
+            "rho": rho if fit_rho else RHO_FIXED, "se_a": se_a, "se_d": se_d}
 
 
 def hist_weight(cutoff, y, half_life=HALF_LIFE, games=38):
@@ -431,6 +433,18 @@ RHO_FIXED = -0.05   # the published long-run fit; ours came out -0.055 over 18 s
 # dcp goals weights: single games use W_MATCH, season sims W_SEASON (the app's
 # two models). Both default to W_GOALS; set with --w-match / --w-season.
 W_MATCH = W_SEASON = W_GOALS
+
+
+FLAT_LAMBDA = 2.5     # the app's neutral-start shrinkage (pseudo-games toward exactly 1.0 / 1.0)
+
+
+def flat_fit(seasons, i, cutoff, teams, w_goals, half_life=APP_HALF_LIFE, lam=FLAT_LAMBDA):
+    """The app's current rating fit: every team starts at a neutral 1/1 and is rated from
+    real results alone — this season's games before `cutoff` and the three seasons
+    before it, each weighted by age. No hand-built prior of any kind. Mirrors
+    dcFitFlat() in index.html."""
+    return dc_fit(dc_window(seasons, i, cutoff), cutoff, {t: (1.0, 1.0) for t in teams}, lam,
+                  half_life=half_life, w_goals=w_goals, fit_rho=False)
 
 
 def dc_window(seasons, i, cutoff):
@@ -605,9 +619,10 @@ def run(seasons, test_idx, models, sims, lam, seed, single_games=True):
                         atk, dfn = strengths_ours(teams, rat, promoted, second, frac_left, sims, rng)
                         drift = 0.0
                     pos = simulate(teams, played, remaining, atk, dfn, ours_xg, rng, True, drift)
-                elif name.startswith("dcp"):
-                    f = dcp_fit(played, cutoff, y, prior_mult, promoted, mu0, sot_prev, lam,
-                                w_goals=W_SEASON)
+                elif name.startswith("dcp") or name == "flat":
+                    f = (flat_fit(seasons, i, cutoff, teams, W_SEASON) if name == "flat"
+                         else dcp_fit(played, cutoff, y, prior_mult, promoted, mu0, sot_prev, lam,
+                                      w_goals=W_SEASON))
                     ba = np.array([f["atk"][f["ix"][t]] for t in teams])
                     bd = np.array([f["dfn"][f["ix"][t]] for t in teams])
                     sa = DOUBT * np.array([f["se_a"][f["ix"][t]] for t in teams])
@@ -686,6 +701,7 @@ def _single_games(seasons, i, S_games, teams, promoted, prior, dcp, sot_prev, mo
         pm, prom, mu0, r0, y = dcp_ctx
         fitp = dcp_fit(played, cutoff, y, pm, prom, mu0, r0, lam, w_goals=W_MATCH) \
             if any(m.startswith("dcp") for m in models) else None
+        fitf = flat_fit(seasons, i, cutoff, teams, W_MATCH) if "flat" in models else None
         for m in games:
             o = result(m); h, a = m["home"], m["away"]
             if m["odds"]:
@@ -698,6 +714,11 @@ def _single_games(seasons, i, S_games, teams, promoted, prior, dcp, sot_prev, mo
                     r = rat_s if name in ("ours+sot", "ours+both") else rat
                     lh, la = ours_xg(r[h][0], r[h][1], r[a][0], r[a][1])
                     p = outcome_probs(float(lh), float(la), DC_RHO_OURS, True, name, (m["hg"], m["ag"]))
+                elif name == "flat":
+                    ih, ia = fitf["ix"][h], fitf["ix"][a]
+                    lh = fitf["mu_h"] * fitf["atk"][ih] * fitf["dfn"][ia]
+                    la = fitf["mu_a"] * fitf["atk"][ia] * fitf["dfn"][ih]
+                    p = outcome_probs(lh, la, RHO_FIXED, False, name, (m["hg"], m["ag"]))
                 elif name.startswith("dcp"):
                     ih, ia = fitp["ix"][h], fitp["ix"][a]
                     lh = fitp["mu_h"] * fitp["atk"][ih] * fitp["dfn"][ia]

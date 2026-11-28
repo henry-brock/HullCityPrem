@@ -61,6 +61,36 @@ def post_state():
         return jsonify({"error": str(exc)}), 500
 
 
+# The three completed seasons before the current one. The rating fit starts every team
+# at a neutral 1/1 and learns from real results, so it needs these as well as this
+# season's. (football-data.co.uk, cached under cache/ like the other season files.)
+HISTORY_SEASONS = ["2324", "2425", "2526"]
+_history_cache = None
+
+
+@app.route("/api/history", methods=["GET"])
+def history():
+    """Real results of the seasons before this one, for the rating fit. Clubs the app
+    tracks keep their app id; any other club (relegated since) gets a stable slug."""
+    global _history_cache
+    if _history_cache is None:
+        try:
+            import re
+            from championship_scraper import _parse_date, fetch_csv, parse_matches
+            from scraper import TEAM_MAP
+            ident = lambda n: TEAM_MAP.get(n) or re.sub(r"[^a-z0-9]", "", n.lower())
+            out = []
+            for code in HISTORY_SEASONS:
+                for m in parse_matches(fetch_csv(code, "E0")):
+                    out.append({"home": ident(m["home"]), "away": ident(m["away"]),
+                                "date": _parse_date(m["date"]).strftime("%Y-%m-%d"),
+                                "hg": m["hg"], "ag": m["ag"], "hst": m["hst"], "ast": m["ast"]})
+            _history_cache = {"seasons": HISTORY_SEASONS, "matches": out}
+        except Exception as exc:
+            return jsonify({"seasons": [], "matches": [], "error": str(exc)}), 500
+    return jsonify(_history_cache)
+
+
 @app.route("/api/modelreport", methods=["GET"])
 def model_report():
     """The replay behind the 'The model' page, written by model_report.py."""

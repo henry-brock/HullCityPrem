@@ -75,7 +75,7 @@ def build_contexts(league="E0"):
             "mu0_3": (np.mean([m["hg"] for s3 in seasons[i - 3:i] for m in s3]),
                       np.mean([m["ag"] for s3 in seasons[i - 3:i] for m in s3])),
             "r0": mc.sot_rate(last), "r0s": mc.metric_rates(last), "actual": mc.positions(S, teams), "weeks": [], "cps": [],
-            "pp": pp, "prior_champ2": champ.get("2nd"), "prior_champfull": champ.get("full"), "league": league,
+            "seasons": seasons, "pp": pp, "prior_champ2": champ.get("2nd"), "prior_champfull": champ.get("full"), "league": league,
         }
         weeks = {}
         for m in S:
@@ -104,6 +104,16 @@ def _fit(ctx, played, cut, w, wd=None, k_home=1.0, lam_ha=None, anchor="last",
         pm = ctx["prior_champfull"]
     elif prior_mode == "flat_promoted":
         pm = {t: (ctx["pp"] if t in ctx["promoted"] else (1.0, 1.0)) for t in ctx["prior_mult"]}
+    elif prior_mode in ("hist_flat", "hist_flat_promoted"):
+        # Every side starts at a neutral 1/1 and is rated from the REAL results of this
+        # season and the three before it (decayed by age) — no hand-built prior at all.
+        # hist_flat_promoted gives promoted sides one shared prior instead of 1/1.
+        pm = {t: (ctx["pp"] if prior_mode == "hist_flat_promoted" and t in ctx["promoted"] else (1.0, 1.0))
+              for t in ctx["prior_mult"]}
+        f = mc.dc_fit(mc.dc_window(ctx["seasons"], ctx["i"], cut), cut, pm, lam,
+                      half_life=half_life, w_goals=w, fit_rho=False)
+        n = len(f["atk"]); f["hA"] = np.ones(n); f["hD"] = np.ones(n)
+        return f
     else:
         pm = ctx["prior_mult"]
     return mc.dcp_fit(played, cut, ctx["y"], pm, ctx["promoted"],
@@ -136,7 +146,7 @@ def score_finish(ctxs, w, sims, seed=2026, wd=None, **hk):
     """Mean finishing-position RPS from 1 Nov and from 1 Mar, plus the share of
     real finishes in the outer tenths (honest = 20%). Common random numbers:
     each checkpoint's generator is seeded the same for every weight."""
-    out = {0: [], 1: []}; pit = {0: [], 1: []}
+    out = {0: [], 1: []}; pit = {0: [], 1: []}; rel = []
     for ctx in ctxs:
         teams = ctx["teams"]
         for k, cut, played, remaining in ctx["cps"]:
@@ -160,9 +170,11 @@ def score_finish(ctxs, w, sims, seed=2026, wd=None, **hk):
                 out[k].append(mc._pos_rps(np.bincount(col, minlength=21)[1:] / sims, a))
                 u = (col < a).mean() + rng.random() * (col == a).mean()
                 pit[k].append(u < 0.1 or u >= 0.9)
+                # (season, checkpoint 0=1 Nov / 1=1 Mar, promoted?, P(relegated), was relegated)
+                rel.append((ctx["y"], k, t in ctx["promoted"], float((col >= 18).mean()), bool(a >= 18)))
     nov, mar = np.array(out[0]), np.array(out[1])
     return {"nov": nov, "mar": mar, "both": (nov + mar) / 2,
-            "out_nov": 100 * np.mean(pit[0]), "out_mar": 100 * np.mean(pit[1])}
+            "out_nov": 100 * np.mean(pit[0]), "out_mar": 100 * np.mean(pit[1]), "rel": rel}
 
 
 def _metric(c, target):

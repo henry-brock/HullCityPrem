@@ -19,9 +19,11 @@ Everything is reported twice: over ALL seasons, and over the HELD-OUT seasons
 (2020/21 onwards) that played no part in choosing any setting — the settings
 were tuned on 2008/09–2019/20, so the held-out figures are the honest ones.
 
-Two models are scored, side by side: the one the app runs ("current") and the
-one it replaced ("previous": a prior blended with this season's goals, flat
-correlated noise, mismatch damping, 2–2 / 0–1 boosts).
+Three models are scored, side by side: the one the app runs ("current": every team
+starts at a neutral 1/1 and is rated from this season and the three before it, no
+hand-built prior), the Dixon-Coles fit it replaced ("prior": the same fit started from
+hand-built priors), and the original model ("previous": a prior blended with this
+season's goals, flat correlated noise, mismatch damping, 2–2 / 0–1 boosts).
 
 Usage:  python3 model_report.py [--sims 10000]
         python3 model_report.py --extras-only     # add the simulation-free fields to an existing report
@@ -44,7 +46,7 @@ FIRST_HELD_OUT = 2020                      # first season (start year) not used 
 BINS = [(0, .05, "Under 5%"), (.05, .2, "5% to 20%"), (.2, .4, "20% to 40%"),
         (.4, .6, "40% to 60%"), (.6, .8, "60% to 80%"), (.8, .95, "80% to 95%"),
         (.95, 1.01, "95% and over")]
-CURRENT, PREVIOUS = "dcp+off", "ours"
+CURRENT, PREVIOUS, PRIOR = "flat", "ours", "dcp+off"
 
 
 def _tenths(pit):
@@ -164,7 +166,7 @@ def main():
         return
 
     t0 = time.time()
-    res, games, _ = mc.run(seasons, idx, [PREVIOUS, CURRENT], args.sims, 5.0, 2026)
+    res, games, _ = mc.run(seasons, idx, [PREVIOUS, PRIOR, CURRENT], args.sims, 5.0, 2026)
     print(f"Replay done in {time.time() - t0:.0f}s", file=sys.stderr)
 
     per_season = 20                                  # PL teams per season
@@ -174,18 +176,20 @@ def main():
         "seasons": "2008/09 to 2025/26",
         "firstSeason": 2008, "lastSeason": 2025, "nSeasons": len(idx),
         "heldOutFrom": FIRST_HELD_OUT, "nHeldOut": n_held_seasons,
-        "matchBlend": 0.60, "seasonBlend": 0.40}}
+        "matchBlend": 0.60, "seasonBlend": 0.40,
+        "currentModel": "neutral 1/1 start, rated from this season and the three before it"}}
 
     for scope, take in (("all", lambda a: list(a)), ("held", lambda a: list(a)[len(a) - nh:])):
         sc = {"calibration": {}, "reliability": {}, "finishRps": {}}
         for cp in ("nov", "mar"):
-            sc["calibration"][cp] = {name: _tenths(take(res[cp][name]["pit"])) for name in (CURRENT, PREVIOUS)}
+            sc["calibration"][cp] = {name: _tenths(take(res[cp][name]["pit"])) for name in (CURRENT, PREVIOUS, PRIOR)}
             sc["reliability"][cp] = {
                 "relegation": _reliability(take(res[cp][CURRENT]["rel"])),
                 "top5": _reliability(take(res[cp][CURRENT]["top5"]))}
             sc["finishRps"][cp] = {
                 "current": float(np.mean(take(res[cp][CURRENT]["rps"]))),
                 "previous": float(np.mean(take(res[cp][PREVIOUS]["rps"]))),
+                "prior": float(np.mean(take(res[cp][PRIOR]["rps"]))),
                 "even": float(np.mean(take(res[cp]["even"]["rps"]))),
                 "table": float(np.mean(take(res[cp]["table"]["rps"])))}
         # single games from 1 Nov: score everything on the games the bookmaker covers too
@@ -198,9 +202,11 @@ def main():
             "n": int(sel.sum()), "nOdds": int(cov.sum()),
             "current": float(np.array(games[CURRENT])[sel].mean()),
             "previous": float(np.array(games[PREVIOUS])[sel].mean()),
+            "prior": float(np.array(games[PRIOR])[sel].mean()),
             "even": float(np.array(games["even"])[sel].mean()),
             "currentOnOddsGames": float(np.array(games[CURRENT])[cov].mean()),
             "previousOnOddsGames": float(np.array(games[PREVIOUS])[cov].mean()),
+            "priorOnOddsGames": float(np.array(games[PRIOR])[cov].mean()),
             "bookmakers": float(book[book_sel].mean())}
         report[scope] = sc
 

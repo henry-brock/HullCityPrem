@@ -2998,7 +2998,22 @@ const LEAGUE_AVG = 1.40;   // PL average goals per team per game
 const PTS_HIST_MIN = -120;               // lowest total a bin can hold
 const PTS_HIST_LEN = 240;                // -120 … 119
 function _ptsBin(p) { return Math.min(PTS_HIST_LEN - 1, Math.max(0, p - PTS_HIST_MIN)); }
-// ─── Dixon-Coles fit (see dcFit below; validated by method_compare.py) ───
+// ─── NEUTRAL START (an option: see START_MODE) ───────────────────────────
+// Every team starts at exactly 1.0 attack / 1.0 defence — no hand-built prior at all
+// (no composite, no promoted-side prior, nothing to carry bias). Ratings come purely
+// from real results: this season's AND the three seasons before it (served by
+// /api/history), each game counting half as much every DC_HALF_LIFE days, every team
+// shrunk toward 1/1 by DC_FLAT_LAMBDA pseudo-games. See dcFitFlat. Starting everyone
+// at 1/1 on THIS season's results alone throws away last season and is much worse
+// (single-game RPS +69e-4, t = 8); keeping the real history is what makes a neutral
+// start work. Replayed over 2008/09–2025/26, half-life and shrinkage chosen on
+// 2008/09–2019/20 only, it matched the prior-based fit it replaced when held out on
+// 2020/21–2025/26 (neutral_start.py): single games 0.20468 vs 0.20445, finishing
+// positions 0.06717 vs 0.06777, both within noise.
+// If /api/history is unavailable the app falls back to the older prior-based fit
+// (dcFit, below), whose notes follow.
+//
+// ─── Dixon-Coles fit, prior-based (legacy fallback; validated by method_compare.py) ───
 // Replayed over every PL season 2008/09–2025/26 from 1 Nov and 1 Mar; the
 // held-out scores (2020/21–2025/26, never used for any choice) are quoted at
 // DC_W_GOALS_MATCH below. Ranges stay honest: ~20% of real finishes land in
@@ -3034,8 +3049,26 @@ const DC_W_GOALS_MATCH  = 0.60;   // 60% goals / 40% SoT
 const DC_W_GOALS_SEASON = 0.40;   // 40% goals / 60% SoT
 // Stamped on every forward-test prediction (see forwardLog). Bump it whenever
 // the model or its constants change, so the log shows which model said what.
-const MODEL_VERSION = 'dc4 match60/season40 hl240 hist0.75 sharedPromoted (2026-11-28)';
-const DC_LAMBDA      = 5;      // pseudo-games pulling every team to average
+// Which starting point the rating fit uses. Chosen from replays (neutral_start.py, promoted_check.py):
+//   'prior'             hand-built priors: the model's 3-season ratings for established sides and
+//                       one shared prior for promoted ones (the model as validated through dc4)
+//   'neutral'           every team at exactly 1/1, rated from real results alone. Ties 'prior' on
+//                       average accuracy, but understates newly promoted sides' relegation risk
+//                       (predicted 39.5% vs 44.4% actual over 54 promoted sides; 52.7% vs 61.1% held out)
+//   'neutral_promoted'  established sides at 1/1, promoted sides on ONE shared promoted prior
+//                       (best-calibrated for promoted sides: 44.5% vs 44.4% actual)
+let START_MODE = 'neutral';
+const _VERSIONS = {
+  prior:            'dc4 match60/season40 hl240 hist0.75 sharedPromoted (2026-11-28)',
+  neutral:          'dc5 flat1/1 +3 seasons, hl240 lam2.5, match60/season40 (2026-11-28)',
+  neutral_promoted: 'dc5b flat1/1 +3 seasons, promoted on a shared prior, hl240 lam2.5, match60/season40 (2026-11-28)',
+};
+let   MODEL_VERSION = _VERSIONS[START_MODE];
+// Promoted sides' shared prior as multiples of the league average: the mean first Premier League
+// season of every side promoted 2006/07–2025/26 (1.05 scored / 1.72 conceded per game).
+const PROMOTED_PRIOR = [0.7536, 1.2279];
+const DC_LAMBDA      = 5;      // legacy prior-based fit only: pseudo-games pulling every team to its prior
+const DC_FLAT_LAMBDA = 2.5;    // neutral-start fit: pseudo-games pulling every team to exactly 1.0 attack / 1.0 defence
 let   DC_DOUBT       = 0.60;   // share of the fit's own uncertainty simulated
 let   DC_DRIFT       = 0.01;   // log-strength drift per week, simulated
 const HOME_ADV   = 1.16;   // legacy single factor (kept for reference)
@@ -3210,6 +3243,85 @@ function histWeight(ref) {
   return tot;
 }
 
+// Real results of the seasons before this one (set by loadHistory).
+let HISTORY = [];
+async function loadHistory() {
+  try {
+    const r = await fetch('/api/history');
+    if (r.ok) {
+      const d = await r.json();
+      HISTORY = (d.matches || []).map(m => ({ homeId: m.home, awayId: m.away, homeGoals: m.hg, awayGoals: m.ag,
+                                              homeShotsOnTarget: m.hst, awayShotsOnTarget: m.ast, date: m.date }));
+    }
+  } catch (e) {}
+  if (!HISTORY.length && START_MODE !== 'prior') {
+    MODEL_VERSION += ' [FALLBACK: no history, prior-based fit]';
+    console.warn('No history available — using the prior-based rating fit.');
+  }
+}
+
+// The neutral-start fit: mirrors dc_fit() in method_compare.py, where it was validated.
+// Every team (the app's 20 and any club in the history that has since left) starts at
+// 1/1 and is pulled back toward it by DC_FLAT_LAMBDA pseudo-games. A game's rate is
+// wGoals·goals + (1−wGoals)·(goals per SoT)·SoT; older games count 0.5^(age/half-life).
+function dcFitFlat(results, wGoals) {
+  const ix = {}, ids = [];
+  const add = id => { if (ix[id] === undefined) { ix[id] = ids.length; ids.push(id); } };
+  TEAMS.forEach(t => add(t.id));                      // the app's teams first: indices match TEAMS
+  const games = HISTORY.concat(results).filter(r => r.homeGoals != null && r.awayGoals != null);
+  games.forEach(r => { add(r.homeId); add(r.awayId); });
+  const T = ids.length, n = games.length;
+  let ref = -Infinity;                                // "now" = the latest game of THIS season
+  results.forEach(r => { const d = _resultDate(r.date); if (d > ref) ref = d; });
+  if (!isFinite(ref)) ref = Date.now();
+
+  const hi = new Int32Array(n), ai = new Int32Array(n), w = new Float64Array(n);
+  let sg = 0, ss = 0;
+  games.forEach((r, i) => {
+    hi[i] = ix[r.homeId]; ai[i] = ix[r.awayId];
+    const d = _resultDate(r.date);
+    w[i] = isFinite(d) ? Math.pow(0.5, Math.floor((ref - d) / 864e5) / DC_HALF_LIFE) : 1;
+    if (r.homeShotsOnTarget != null && r.awayShotsOnTarget != null) {
+      sg += w[i] * (r.homeGoals + r.awayGoals); ss += w[i] * (r.homeShotsOnTarget + r.awayShotsOnTarget);
+    }
+  });
+  const rate = sg / Math.max(1e-9, ss);
+  const yh = new Float64Array(n), ya = new Float64Array(n);
+  const syA = new Float64Array(T), syD = new Float64Array(T);
+  let swy = 0, swa = 0, sw = 0;
+  games.forEach((r, i) => {
+    const sot = r.homeShotsOnTarget != null && r.awayShotsOnTarget != null;
+    yh[i] = sot ? wGoals * r.homeGoals + (1 - wGoals) * rate * r.homeShotsOnTarget : r.homeGoals;
+    ya[i] = sot ? wGoals * r.awayGoals + (1 - wGoals) * rate * r.awayShotsOnTarget : r.awayGoals;
+    syA[hi[i]] += w[i] * yh[i]; syA[ai[i]] += w[i] * ya[i];
+    syD[ai[i]] += w[i] * yh[i]; syD[hi[i]] += w[i] * ya[i];
+    swy += w[i] * yh[i]; swa += w[i] * ya[i]; sw += w[i];
+  });
+  const lam = DC_FLAT_LAMBDA;
+  const tA = new Float64Array(T).fill(1), tD = new Float64Array(T).fill(1);        // shrinkage targets: neutral 1/1
+  if (START_MODE === 'neutral_promoted')
+    PROMOTED.forEach(id => { const k = ix[id]; if (k !== undefined) { tA[k] = PROMOTED_PRIOR[0]; tD[k] = PROMOTED_PRIOR[1]; } });
+  const atk = Float64Array.from(tA), dfn = Float64Array.from(tD);
+  const denA = new Float64Array(T), denD = new Float64Array(T);
+  let mh = sw ? swy / sw : MU_HOME0, ma = sw ? swa / sw : MU_AWAY0;
+  for (let it = 0; it < 150; it++) {
+    const m0 = (mh + ma) / 2;
+    denA.fill(0);
+    for (let i = 0; i < n; i++) { denA[hi[i]] += w[i] * mh * dfn[ai[i]]; denA[ai[i]] += w[i] * ma * dfn[hi[i]]; }
+    for (let k = 0; k < T; k++) { denA[k] += lam * m0; atk[k] = (syA[k] + lam * m0 * tA[k]) / denA[k]; }
+    denD.fill(0);
+    for (let i = 0; i < n; i++) { denD[ai[i]] += w[i] * mh * atk[hi[i]]; denD[hi[i]] += w[i] * ma * atk[ai[i]]; }
+    for (let k = 0; k < T; k++) { denD[k] += lam * m0; dfn[k] = (syD[k] + lam * m0 * tD[k]) / denD[k]; }
+    let eh = 0, ea = 0;
+    for (let i = 0; i < n; i++) { eh += w[i] * atk[hi[i]] * dfn[ai[i]]; ea += w[i] * atk[ai[i]] * dfn[hi[i]]; }
+    if (eh > 0) mh = swy / eh;
+    if (ea > 0) ma = swa / ea;
+  }
+  const seA = new Float64Array(T), seD = new Float64Array(T);
+  for (let k = 0; k < T; k++) { seA[k] = 1 / Math.sqrt(denA[k] * atk[k]); seD[k] = 1 / Math.sqrt(denD[k] * dfn[k]); }
+  return { ix, atk, dfn, mh, ma, seA, seD, n, rate };
+}
+
 function dcFit(results, wGoals) {
   const T = TEAMS.length, ix = {};
   TEAMS.forEach((t, k) => { ix[t.id] = k; });
@@ -3287,7 +3399,7 @@ function dcFit(results, wGoals) {
 const _dcCache = new WeakMap();
 const DC_MODELS = { match: DC_W_GOALS_MATCH, season: DC_W_GOALS_SEASON };
 function _dcSig(results) {
-  let s = results.length;
+  let s = results.length + 1e5 * HISTORY.length;
   for (const r of results)
     s = (s * 31 + (r.homeGoals | 0) * 7 + (r.awayGoals | 0) * 13
              + (r.homeShotsOnTarget | 0) * 17 + (r.awayShotsOnTarget | 0) * 19) % 1e9;
@@ -3298,9 +3410,9 @@ function teamFit(results, model = 'match') {
   let byModel = _dcCache.get(src);
   if (!byModel) { byModel = {}; _dcCache.set(src, byModel); }
   const c = byModel[model];
-  if (c && c.sig === sig) return c.fit;
-  const fit = dcFit(src, DC_MODELS[model]);
-  byModel[model] = { sig, fit };
+  if (c && c.sig === sig && c.mode === START_MODE) return c.fit;
+  const fit = (HISTORY.length && START_MODE !== 'prior' ? dcFitFlat : dcFit)(src, DC_MODELS[model]);
+  byModel[model] = { sig, fit, mode: START_MODE };
   return fit;
 }
 
@@ -7660,17 +7772,27 @@ function renderTheModel() {
   const pct1 = x => (x * 100).toFixed(1) + '%';
   const pc0 = x => x == null ? '—' : x < 0.005 ? '<1%' : x >= 0.995 ? '>99%' : Math.round(x * 100) + '%';
   const r3 = x => x.toFixed(3);
-  const CUR = 'dcp+off', PREV = 'ours';
+  // The report replays the neutral-start fit ('flat') and the prior-based fit ('dcp+off') side by side.
+  const neutralOn = START_MODE !== 'prior';
+  const CUR = neutralOn ? 'flat' : 'dcp+off', PREV = 'ours', PRI = neutralOn ? 'dcp+off' : 'flat';
+  const keyCur = neutralOn ? 'current' : 'prior', keyAlt = neutralOn ? 'prior' : 'current';
+  const altLabel = neutralOn ? 'Prior-based version (replaced)' : 'Neutral-start version (tested, not deployed)';
+  if (!S.calibration || !S.calibration.nov || !S.calibration.nov[CUR]) {          // a report from before this model
+    body.innerHTML = `<div class="card"><div class="tm-sec"><h3>The model report is out of date</h3>
+      <p>The saved replay doesn't include the model the app is running now (<code>${MODEL_VERSION}</code>). Re-run
+      <code>python3 model_report.py</code> in the project folder, then reload.</p></div></div>`;
+    return;
+  }
   const CP = [['nov', 'From 1 November'], ['mar', 'From 1 March']];
   const LAB = ['Top tenth', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th', '9th', 'Bottom tenth'];
 
   // 1. How sure the forecasts are
   const cal = CP.map(([k, label]) => {
-    const c = S.calibration[k][CUR], pv = S.calibration[k][PREV];
+    const c = S.calibration[k][CUR], pv = S.calibration[k][PREV], pr = S.calibration[k][PRI];
     return `<div><h4>${label}</h4>
       <div class="tm-big">${pct1(c.outer)}</div>
       <p style="margin-top:2px">of real finishes fell in the outer tenths of the range. An honest forecast puts 20% there.
-        <span style="opacity:.8">Previous model: ${pct1(pv.outer)}.</span></p>
+        <span style="opacity:.8">${pr ? `${altLabel}: ${pct1(pr.outer)}. ` : ''}Original model: ${pct1(pv.outer)}.</span></p>
       ${c.hist.map((h, i) => `<div class="tm-brow"><span>${LAB[i]}</span>
         <div class="tm-bt"><div class="tm-bf" style="width:${Math.min(100, h / 0.2 * 100)}%"></div><i class="tm-dash"></i></div>
         <b>${pct1(h)}</b></div>`).join('')}
@@ -7687,13 +7809,16 @@ function renderTheModel() {
   // 3. The scores
   const fr = (k, key) => S.finishRps[k][key];
   const bestOf = vals => Math.min(...vals);
-  const fRows = [['Current model', 'current'], ['Previous model', 'previous'], ['An even guess', 'even'], ['The table as it stood', 'table']];
+  const fRows = [['Current model', keyCur], [altLabel, keyAlt], ['Original model', 'previous'],
+                 ['An even guess', 'even'], ['The table as it stood', 'table']]
+    .filter(([, key]) => S.finishRps.nov[key] != null);
   const finTbl = `<table class="fc-tbl tm-tbl"><thead><tr><th class="tl"></th><th>From 1 November</th><th>From 1 March</th></tr></thead><tbody>
     ${fRows.map(([l, key]) => `<tr><td class="tl">${l}</td>${CP.map(([k]) =>
       `<td class="${fr(k, key) === bestOf(fRows.map(x => fr(k, x[1]))) ? 'best' : ''}">${r3(fr(k, key))}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
   const G = S.games;
-  const gRows = [['Current model', G.currentOnOddsGames], ['Previous model', G.previousOnOddsGames],
-                 ['Bookmakers', G.bookmakers], ['An even guess', G.evenOnOddsGames ?? G.even]];
+  const gRows = [['Current model', G[keyCur + 'OnOddsGames']], [altLabel, G[keyAlt + 'OnOddsGames']],
+                 ['Original model', G.previousOnOddsGames], ['Bookmakers', G.bookmakers],
+                 ['An even guess', G.evenOnOddsGames ?? G.even]].filter(([, v]) => v != null);
   const gBest = bestOf(gRows.map(x => x[1]));
   const gameTbl = `<table class="fc-tbl tm-tbl"><thead><tr><th class="tl"></th><th>Score</th></tr></thead><tbody>
     ${gRows.map(([l, v]) => `<tr><td class="tl">${l}</td><td class="${v === gBest ? 'best' : ''}">${r3(v)}</td></tr>`).join('')}</tbody></table>`;
@@ -7714,10 +7839,14 @@ function renderTheModel() {
 
   // 6. The settings
   const def = [
-    ['The model', 'Dixon-Coles. Each team\'s attack and defence, a home and an away scoring rate and a correction for low scores, fitted to this season\'s games, with the seasons before standing in as a pre-season prior; every team pulled a little towards average.'],
+    ['The model', neutralOn ? 'Dixon-Coles. Each team\'s attack and defence, a home and an away scoring rate and a correction for low scores, fitted to real results: this season\'s games and the three seasons before, each counting less the older it is.'
+                            : 'Dixon-Coles. Each team\'s attack and defence, a home and an away scoring rate and a correction for low scores, fitted to this season\'s games, with the seasons before standing in as a pre-season prior; every team pulled a little towards average.'],
+    ['Starting point', START_MODE === 'neutral' ? 'Every team at exactly 1.0 attack and 1.0 defence. No hand-built prior of any kind; results alone move them.'
+                     : START_MODE === 'neutral_promoted' ? 'Established teams at 1.0 / 1.0; promoted teams on one shared prior (the average first Premier League season of promoted sides). The replay covers the neutral and prior-based versions; this sits between them.'
+                     : 'Hand-built priors: the model\'s three-season ratings for established teams, one shared prior for promoted teams.'],
     ['Goals and shots', `Match model ${Math.round(DC_W_GOALS_MATCH * 100)}% goals, ${Math.round((1 - DC_W_GOALS_MATCH) * 100)}% shots on target. Season model ${Math.round(DC_W_GOALS_SEASON * 100)}% goals, ${Math.round((1 - DC_W_GOALS_SEASON) * 100)}% shots on target.`],
     ['Older games', `Count half as much after ${DC_HALF_LIFE} days`],
-    ['Pull towards average', `${DC_LAMBDA} games\' worth, plus the prior`],
+    ['Pull towards average', neutralOn ? `${DC_FLAT_LAMBDA} games\' worth, towards the starting point` : `${DC_LAMBDA} games\' worth, plus the prior`],
     ['Doubt', `${Math.round(DC_DOUBT * 100)}% of the fit\'s own doubt about each team`],
     ['Drift', `About ${Math.round(DC_DRIFT * 100)}% a week`],
     ['Low-score correction', `${DC_RHO}`],
@@ -7731,7 +7860,7 @@ function renderTheModel() {
   body.innerHTML = `
     <div class="card" style="margin-bottom:16px"><div class="tm-sec">
       <h3>How sure the forecasts are</h3>
-      <p>Every season from ${M.seasons.split(' ')[0]} to ${M.seasons.split(' ')[2]} was replayed, ${M.nSeasons} in all. The model saw only the games before the day: this season's results, with the seasons before standing in as a prior. The rest of the season was simulated. For each team, the chart shows where it really finished within the range the simulations gave it, from the top of the range to the bottom.</p>
+      <p>Every season from ${M.seasons.split(' ')[0]} to ${M.seasons.split(' ')[2]} was replayed, ${M.nSeasons} in all. The model saw only the games before the day: ${neutralOn ? 'this season\'s results and the three seasons before, with every team starting from a neutral 1.0 attack and defence' : 'this season\'s results, with the seasons before standing in as a prior'}. The rest of the season was simulated. For each team, the chart shows where it really finished within the range the simulations gave it, from the top of the range to the bottom.</p>
       <p>Too much at the two ends means the ranges are too narrow: teams finish higher or lower than the forecast thought they could.</p>
       <div class="tm-two">${cal}</div></div></div>
 
@@ -7742,7 +7871,7 @@ function renderTheModel() {
 
     <div class="card" style="margin-bottom:16px"><div class="tm-sec">
       <h3>The scores</h3>
-      <p>The ranked probability score: 0 is perfect, and lower is better. It rewards honest chances. For where teams finished, it knows a forecast one place out is nearer than one ten places out; for a single game, that a draw is nearer a home win than an away win. The <b>previous model</b> blended a pre-season prior with this season's goals, used flat correlated noise, mismatch damping and 2–2 / 0–1 boosts.</p>
+      <p>The ranked probability score: 0 is perfect, and lower is better. It rewards honest chances. For where teams finished, it knows a forecast one place out is nearer than one ten places out; for a single game, that a draw is nearer a home win than an away win. ${neutralOn ? 'The <b>prior-based version</b> is the Dixon-Coles fit this one replaced: the same fit, started from hand-built priors instead of a neutral 1/1. It scores the same within noise.' : 'The <b>neutral-start version</b> is the same fit with every team started at a neutral 1/1 and rated from real results alone. It scores the same within noise on average, but understated newly promoted sides\' relegation risk (39.5% predicted against 44.4% actual over 54 promoted sides), so it is not deployed.'} The <b>original model</b> blended a pre-season prior with this season's goals, used flat correlated noise, mismatch damping and 2–2 / 0–1 boosts.</p>
       <div class="tm-two">
         <div><h4>Where teams finished</h4>${finTbl}</div>
         <div><h4>Single games, each from 1 November</h4>${gameTbl}
@@ -9314,6 +9443,7 @@ function initDashboard() { renderDashboard(); }
 // ═══════════════════════════════════════════════════
 (async () => {
   await loadState();
+  await loadHistory();       // real results of the previous three seasons, for the rating fit
   await loadDeductions();
 
   // Deductions are edited in the admin panel, a different tab — so coming

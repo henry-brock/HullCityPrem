@@ -83,38 +83,51 @@ home xG = μ_home × atk_H × def_A        away xG = μ_away × atk_A × def_H
   noise-scale tweaks all looked better on the fit seasons and did no better — or
   worse — on the test seasons, so the round blends stay (`blend_sweep.py`,
   `calibrate.py`).
-- Older games count for less — **half weight after 240 days**.
-- Every side is **shrunk toward a target** with pseudo-games: 5 toward average,
-  plus — standing in for the seasons before — ×0.75 as many toward its
-  pre-season prior as those seasons would weigh under the half-life (~18 games
-  at 1 November, ~13 by March). Promoted sides, with no top-flight history, get
-  only the 5, so their results take over quickly. All three promoted sides start
-  from **one shared prior**, the average first PL season of every side
-  promoted since 2006/07 (1.05 scored / 1.72 conceded per game). It replaced
-  per-side Championship xG scaling, which, rebuilt for every season since 2008
-  (`champ_prior.py`), was no better on the fit seasons and none better held out.
+- **Every team starts at exactly 1.0 attack / 1.0 defence** — no hand-built prior of
+  any kind (no composite, no promoted-side prior). Ratings come purely from real
+  results: this season's games **and the three seasons before it** (served by
+  `/api/history`), each game counting **half as much every 240 days**, every team
+  pulled toward 1/1 by 2.5 pseudo-games. Clubs in that history that have since
+  left the league are rated too, so results against them count properly.
+  Starting everyone at 1/1 on *this season's* results alone throws away last season
+  and is much worse (single-game RPS +69×10⁻⁴, t = 8); keeping the real history is
+  what makes a neutral start work.
+- **What the neutral start costs, and why it was chosen anyway.** Replayed over 18
+  seasons it ties the hand-built-prior fit on average accuracy held out (single games
+  +2.2 ± 4.4 ×10⁻⁴, finishing positions −6.0 ± 12). It **understates newly promoted
+  sides' relegation risk**: from 1 November it predicted 39.5% for the 54 promoted
+  sides against 44.4% that really went down (52.7% against 61.1% held out), because
+  promoted sides are usually weaker than average and it no longer knows that. And a
+  promoted side with no history reads very uncertain early on: a good first result can
+  look like a top-five side for a few weeks (Hull's top-5 chance read 35% after
+  matchweek 1). On this season's results Hull's relegation chance is about 26% with
+  the neutral start against about 34% from the hand-built priors. It was chosen to
+  avoid carrying any prior's bias; `START_MODE` in `index.html` switches to the older
+  prior-based fit (`'prior'`) or to a neutral start with promoted sides on one shared
+  prior (`'neutral_promoted'`, 44.5% predicted against 44.4% actual) in one line.
 - A fixed low-score correction ρ = −0.05.
-- Half-life and prior weight were tuned **together** by coordinate descent
-  (`param_sweep.py`); one at a time they overlap and overshoot. Both models
-  converged on 240 days / ×0.75. Held out, single games tied and final
-  positions improved slightly (0.06777 vs 0.06811, not significant). Shrinkage,
-  ρ, drift and the share of uncertainty simulated stayed where they were.
+- Half-life and shrinkage were chosen on the fit seasons (`neutral_start.py`):
+  240 days / 2.5 pseudo-games were best, and shorter or longer memory, or heavier
+  shrinkage, was worse. ρ, drift and the share of uncertainty simulated stayed where
+  they were.
 
 Season simulations draw each side's strengths from **the fit's own
 uncertainty** (×0.6) plus ~1% a week of drift, so a team rated on few or
 old games is less predictable than one with a long recent record — promoted
-sides start widest and tighten as they play.
+sides, with no history, start widest and tighten as they play.
 
-Pre-season priors come from a **composite z-index**: eight correlated attacking
-metrics averaged into one index per side, then mapped to goals/game. Averaging
-cancels per-stat noise while fitting only two parameters per side, so there is
-nothing to overfit — it beat the previous opponent-adjusted ratings in all three
-leave-one-season-out folds. In the fit it is the target the history pseudo-games
-pull toward.
+Pre-season priors — the **composite z-index** (eight correlated attacking metrics
+averaged into one index per side, mapped to goals/game; it beat the previous
+opponent-adjusted ratings in all three leave-one-season-out folds) and the shared
+promoted-side prior — are no longer used in the default fit, which starts every team
+at 1/1. They remain in the `'prior'` fit that `START_MODE` can switch back to, and in
+`prior_backtest.py`.
 
 **Validation** (`method_compare.py`): Premier League seasons replayed from
 1 November and 1 March, scored the way a published Dixon-Coles methodology
-scores itself. The honest numbers are the **held-out** ones — 2020/21–2025/26,
+scores itself (the figures below are for the hand-built-prior fit; the neutral start
+ties it, see above, and The model page in the app shows both side by side). The honest
+numbers are the **held-out** ones — 2020/21–2025/26,
 seasons that played no part in choosing anything:
 
 | Held out, 2020/21–2025/26 | Previous model | Dixon-Coles, two models |
@@ -169,6 +182,17 @@ held-out seasons for both models):
   within noise, more is worse); fouls won and yellow cards drawn hurt at every
   weight and in every division (t up to 9.7). The search kept only corners at 5%,
   which held out as nothing (pooled −0.23 ± 0.30 ×1e-4, divisions disagree).
+- **Neutral 1/1 start** (`neutral_start.py`, `promoted_check.py`; `START_MODE` in `index.html`):
+  starting every team at exactly 1.0 attack / 1.0 defence and rating it from the real
+  results of this season and the three before (served by `/api/history`, half-life 240
+  days, shrinkage 2.5) ties the prior-based fit on average accuracy held out (single
+  games +2.2 ± 4.4 ×1e-4, finishing −6.0 ± 12). But it **understates newly promoted
+  sides' relegation risk**: from 1 November it predicted 39.5% for the 54 promoted
+  sides in 18 seasons against 44.4% that really went down (52.7% against 61.1% held
+  out). Starting promoted sides on one shared prior instead gives 44.5% against 44.4%.
+  Hull's relegation chance on the same 113 results: 34% (prior-based, deployed), 26%
+  (neutral), 33% (neutral, promoted on a shared prior). `START_MODE` selects between
+  `'prior'` (deployed), `'neutral'` and `'neutral_promoted'`.
 - **Found, not yet adopted — settings tuned on four divisions** (`multi_div.py`): tuning
   the shared settings on the Premier League, Championship, League One and League Two
   together (about five times the games) gave a 180-day half-life, shrinkage 2.5, prior
@@ -248,6 +272,9 @@ only the code here is MIT-licensed.
 | `champ_prior.py` | the Championship-based promoted prior, rebuilt walk-forward for any past season |
 | `market_blend.py` | blends the model with the bookmakers' odds (pre-match and closing) to test whether it knows anything the market doesn't |
 | `blend_metrics.py` | tests extra stats (shots, corners, fouls won, cards) in the goals / shots-on-target blend on four divisions |
+| `neutral_start.py` | starts every team at 1/1 and rates it from real results (this season + three before) instead of hand-built priors, fit/test split |
+| `promoted_check.py` | do the starting-point variants misjudge newly promoted sides? (predicted vs actual relegation) |
+| `pl_vs_others.py` | does a change help the Premier League at other divisions' expense? (`--tune-on E0,E1` tunes for the PL + Championship) |
 | `multi_div.py` | tunes the shared single-game settings on four divisions, fit/test split |
 | `goal_dist.py` | alternative goal distributions (negative binomial, bivariate Poisson), fit/test split |
 | `value_check.py` | does squad market value add to the prior? (needs the local transfermarkt tables) |
