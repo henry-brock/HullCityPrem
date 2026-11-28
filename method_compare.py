@@ -122,9 +122,24 @@ def _odds(r):
     return None
 
 
-def load_season(code):
+def _odds_close(r):
+    """Closing H/D/A probabilities, margin removed — the sharpest line there is.
+    Pinnacle's closing price first, then Bet365's, then the market average.
+    Present in football-data only from 2012/13."""
+    for p in ("PSC", "B365C", "AvgC"):
+        try:
+            h, d, a = float(r[p + "H"]), float(r[p + "D"]), float(r[p + "A"])
+        except (KeyError, ValueError, TypeError):
+            continue
+        if h > 1 and d > 1 and a > 1:
+            s = 1 / h + 1 / d + 1 / a
+            return (1 / h / s, 1 / d / s, 1 / a / s)
+    return None
+
+
+def load_season(code, league="E0"):
     out = []
-    for r in csv.DictReader(io.StringIO(fetch_csv(code, "E0"))):
+    for r in csv.DictReader(io.StringIO(fetch_csv(code, league))):
         h, a = (r.get("HomeTeam") or "").strip(), (r.get("AwayTeam") or "").strip()
         if not h or not a:
             continue
@@ -137,6 +152,13 @@ def load_season(code):
         if m["date"] == datetime.min:
             continue
         m["odds"], m["season"] = _odds(r), code
+        m["close"] = _odds_close(r)
+        for key, col in (("hs", "HS"), ("as", "AS"), ("hc", "HC"), ("ac", "AC"),     # total shots, corners
+                         ("hf", "HF"), ("af", "AF"), ("hy", "HY"), ("ay", "AY")):     # fouls, yellow cards
+            try:
+                m[key] = float(r[col])
+            except (KeyError, ValueError, TypeError):
+                m[key] = 0.0
         out.append(m)
     out.sort(key=lambda m: m["date"])
     return out
@@ -287,21 +309,36 @@ def dc_fit(hist, cutoff, prior_mult, lam, half_life=HALF_LIFE, w_goals=W_GOALS, 
             "rho": rho, "se_a": se_a, "se_d": se_d}
 
 
-def hist_weight(cutoff, y, half_life=HALF_LIFE):
+def hist_weight(cutoff, y, half_life=HALF_LIFE, games=38):
     """Effective games one team's previous 3 seasons would carry at `cutoff`
     under the half-life, with each season's 38 games spread evenly from mid
     August to late May. Mirrored by histWeight() in index.html."""
     tot = 0.0
     for k in (1, 2, 3):
         a, b = datetime(y - k, 8, 16), datetime(y - k + 1, 5, 20)
-        for j in range(38):
-            d = a + (b - a) * (j / 37)
+        for j in range(games):
+            d = a + (b - a) * (j / (games - 1))
             tot += 0.5 ** ((cutoff - d).days / half_life)
     return tot
 
 
+def metric_rates(games):
+    """Goals per unit of each blend component over a set of games — the anchors the
+    fit shrinks each component's rate toward: shots on target, off-target shots, corners."""
+    g = sum(m["hg"] + m["ag"] for m in games)
+    sot = sum(m["hst"] + m["ast"] for m in games)
+    off = sum(max(m["hs"] - m["hst"], 0) + max(m["as"] - m["ast"], 0) for m in games)
+    cor = sum(m["hc"] + m["ac"] for m in games)
+    sh = sum(m["hs"] + m["as"] for m in games)
+    fo = sum(m["hf"] + m["af"] for m in games)
+    ca = sum(m["hy"] + m["ay"] for m in games)
+    return {"sot": g / sot if sot else 0.3, "offt": g / off if off else 0.05, "corners": g / cor if cor else 0.1,
+            "shots": g / sh if sh else 0.1, "foulswon": g / fo if fo else 0.1, "cards": g / ca if ca else 0.5}
+
+
 def dcp_fit(played, cutoff, y, prior_mult, promoted, mu0, r0, lam=5.0, iters=150, w_goals=W_GOALS,
-            w_goals_def=None, k_home=1.0, lam_ha=None, half_life=APP_HALF_LIFE, hist_mult=APP_HIST_MULT):
+            w_goals_def=None, k_home=1.0, lam_ha=None, half_life=APP_HALF_LIFE, hist_mult=APP_HIST_MULT,
+            blend=None, r0s=None):
     """The DC fit as the app runs it: THIS season's games only, with the
     seasons before summarised by the pre-season prior, which carries as many
     pseudo-games as those seasons would weigh (hist_weight). Each team is
@@ -317,17 +354,21 @@ def dcp_fit(played, cutoff, y, prior_mult, promoted, mu0, r0, lam=5.0, iters=150
               and a home-conceding factor hD, shrunk to 1 with lam_ha
               pseudo-games. None = one league-wide home advantage.
       half_life  days for a game's weight to halve (this season and history).
-      hist_mult  multiplies the history pseudo-games (the prior's weight)."""
+      hist_mult  multiplies the history pseudo-games (the prior's weight).
+      blend   {component: weight} over goals, sot, offt (off-target shots),
+              corners, shots (total), foulswon and cards, summing to 1: each game's rate = Σ weight · (goals, or the
+              component × its goals-per-unit league rate, shrunk to r0s like the
+              SoT rate is). None = the usual goals / shots-on-target blend."""
     teams = sorted(prior_mult)
     ix = {t: k for k, t in enumerate(teams)}; T = len(teams)
-    lh_ = hist_weight(cutoff, y, half_life) * hist_mult
+    lh_ = hist_weight(cutoff, y, half_life, games=2 * (T - 1)) * hist_mult   # games a side plays: 38 in a 20-team league, 46 in 24
     lam_h = np.array([0.0 if t in promoted else lh_ for t in teams])
     p_a = np.array([prior_mult[t][0] for t in teams]); p_d = np.array([prior_mult[t][1] for t in teams])
     tgt_a = np.where(lam_h > 0, (lam * 1 + lam_h * p_a) / (lam + lam_h), p_a)
     tgt_d = np.where(lam_h > 0, (lam * 1 + lam_h * p_d) / (lam + lam_h), p_d)
     L = lam + lam_h
     mu_h0, mu_a0 = mu0
-    K = lh_ * 10                       # league-level pseudo-matches (20 teams, 2 per match)
+    K = lh_ * (T / 2)                  # league-level pseudo-matches (T teams, 2 per match: 10 for 20 teams)
     if played:
         hi = np.array([ix[m["home"]] for m in played]); ai = np.array([ix[m["away"]] for m in played])
         w = 0.5 ** (np.array([(cutoff - m["date"]).days for m in played], float) / half_life)
@@ -344,6 +385,23 @@ def dcp_fit(played, cutoff, y, prior_mult, promoted, mu0, r0, lam=5.0, iters=150
     ya = w_goals * ag + (1 - w_goals) * r * ast
     yhd = wd * hg + (1 - wd) * r * hst                     # defence side
     yad = wd * ag + (1 - wd) * r * ast
+    if blend is not None:                                  # general blend overrides both sides
+        hs_ = np.array([m["hs"] for m in played], float) if played else np.zeros(0)
+        as_ = np.array([m["as"] for m in played], float) if played else np.zeros(0)
+        hc_ = np.array([m["hc"] for m in played], float) if played else np.zeros(0)
+        ac_ = np.array([m["ac"] for m in played], float) if played else np.zeros(0)
+        arr = lambda k: np.array([m[k] for m in played], float) if played else np.zeros(0)
+        hf_, af_, hy_, ay_ = arr("hf"), arr("af"), arr("hy"), arr("ay")
+        # a side's "output" in each stat: what it produced (shots, corners) or won (the opponent's fouls / cards)
+        comps = {"sot": (hst, ast), "offt": (np.maximum(hs_ - hst, 0), np.maximum(as_ - ast, 0)), "corners": (hc_, ac_),
+                 "shots": (hs_, as_), "foulswon": (af_, hf_), "cards": (ay_, hy_)}
+        yh = blend.get("goals", 0.0) * hg; ya = blend.get("goals", 0.0) * ag
+        for k, (mh, ma_) in comps.items():
+            wk = blend.get(k, 0.0)
+            if wk:
+                rk = ((w * (hg + ag)).sum() + K * g0) / ((w * (mh + ma_)).sum() + K * g0 / r0s[k])
+                yh = yh + wk * rk * mh; ya = ya + wk * rk * ma_
+        yhd, yad = yh, ya
     bc = lambda idx, v: np.bincount(idx, v, minlength=T)
     sy_a = bc(hi, w * yh) + bc(ai, w * ya); sy_d = bc(ai, w * yhd) + bc(hi, w * yad)
     y_home_att, y_away_def = yh, yad                       # per-team home factors

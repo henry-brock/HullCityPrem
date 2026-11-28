@@ -148,6 +148,34 @@ and the run once all 10 games are played settles it.
 held-out seasons for both models):
 
 - Separate goals:SoT blends for attack and defence (`att_def_sweep.py`).
+- **Beating the bookmakers** (`market_blend.py`): a geometric blend of the model with
+  the market never beat the market alone on the held-out seasons — against
+  Pinnacle's closing line the best weight on the model was about 5%, and the model
+  trails the closing line by 0.0063 RPS (the whole gain from the old model to the
+  current one was 0.0022). The model holds no information the market lacks.
+- Other goal distributions (`goal_dist.py`): negative binomial is worse at every
+  setting; bivariate Poisson improved the fit seasons but not the held-out ones and
+  made exact scores worse.
+- Squad market value as a prior (`value_check.py`, from the CC0
+  transfermarkt-datasets tables, kept local and uncommitted): beyond the model's own
+  prior it cuts established clubs' error slightly (t = −2.5) but does nothing
+  demonstrable for newly promoted sides, where the data is thinnest, and any gain
+  fades as results replace the prior. Not worth building.
+- Opta chance quality — shots in the box, big chances (`opta_check.py`): no better
+  than shots on target at predicting the rest of a season (three seasons of Opta, so
+  low power).
+- Other stats in the goals / shots-on-target blend (`blend_metrics.py`, four divisions
+  pooled): total shots and corners at 5–30% make no measurable difference (5% is
+  within noise, more is worse); fouls won and yellow cards drawn hurt at every
+  weight and in every division (t up to 9.7). The search kept only corners at 5%,
+  which held out as nothing (pooled −0.23 ± 0.30 ×1e-4, divisions disagree).
+- **Found, not yet adopted — settings tuned on four divisions** (`multi_div.py`): tuning
+  the shared settings on the Premier League, Championship, League One and League Two
+  together (about five times the games) gave a 180-day half-life, shrinkage 2.5, prior
+  weight ×0.5 and a 50/50 goals : shots-on-target blend. Held out, single games
+  improve in all four divisions (pooled t = −3.5; Premier League alone −0.0004 RPS,
+  not significant), but the season model does not benefit, so adopting it means
+  separate settings per model.
 - Starting every side at league average instead of its own prior
   (`prior_sweep.py`). Much worse for both models (t = 8.1 single games, 5.2
   final positions). With only this season's games in the browser, the prior
@@ -218,6 +246,12 @@ only the code here is MIT-licensed.
 | `home_sweep.py` | home-advantage anchor and per-team home advantage, fit/test split (rejected) |
 | `prior_sweep.py` | where sides start: own prior, league average, shared or Championship-based promoted priors |
 | `champ_prior.py` | the Championship-based promoted prior, rebuilt walk-forward for any past season |
+| `market_blend.py` | blends the model with the bookmakers' odds (pre-match and closing) to test whether it knows anything the market doesn't |
+| `blend_metrics.py` | tests extra stats (shots, corners, fouls won, cards) in the goals / shots-on-target blend on four divisions |
+| `multi_div.py` | tunes the shared single-game settings on four divisions, fit/test split |
+| `goal_dist.py` | alternative goal distributions (negative binomial, bivariate Poisson), fit/test split |
+| `value_check.py` | does squad market value add to the prior? (needs the local transfermarkt tables) |
+| `opta_check.py` | does Opta chance quality beat shots on target at predicting the rest of a season? |
 | `param_sweep.py` | half-life, shrinkage, prior weight, ρ, drift and uncertainty share, by coordinate descent, fit/test split |
 | `model_report.py` | writes the replay behind the app's *The model* page (calibration, reliability, scores, gap persistence), all seasons and held-out |
 | `method_compare.py` | replays 18 PL seasons: the live Dixon-Coles fit vs the previous model, calibration, RPS, relegation reliability, single games vs bookmakers |

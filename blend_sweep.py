@@ -42,12 +42,17 @@ import champ_prior
 import method_compare as mc
 
 
-def build_contexts():
+def build_contexts(league="E0"):
+    """Replay contexts for one English division (E0 PL, E1 Championship, E2 League One,
+    E3 League Two). Seasons cut short by COVID are kept as history but not scored."""
     codes = [mc.code_for(y) for y in range(2005, 2026)]
-    print(f"Loading {len(codes)} seasons…", file=sys.stderr)
-    seasons = [mc.load_season(c) for c in codes]
+    print(f"Loading {len(codes)} {league} seasons…", file=sys.stderr)
+    seasons = [mc.load_season(c, league) for c in codes]
     ctxs = []
     for i in range(3, len(seasons)):
+        S = seasons[i]
+        if len(S) < 0.95 * 2 * len(mc.teams_of(S)) * (len(mc.teams_of(S)) - 1) / 2:
+            continue                                  # a season cut short: history only
         S = seasons[i]; y = mc.start_year(S[0]["season"]); teams = mc.teams_of(S)
         prev = set(mc.teams_of(seasons[i - 1]))
         promoted = set(teams) - prev
@@ -56,7 +61,7 @@ def build_contexts():
         # The app's promoted-side method, rebuilt walk-forward (champ_prior.py),
         # dropped in where the shared prior goes and rescaled with the rest.
         champ = {}
-        for half in ("2nd", "full"):
+        for half in ("2nd", "full") if league == "E0" else ():
             cp = champ_prior.promoted_priors(y, promoted, half)
             ov = {t: (a / mc.LEAGUE_AVG, d / mc.LEAGUE_AVG) for t, (a, d) in cp.items()}
             pr = mc.ours_prior(seasons, i, teams, promoted, pp, override=ov)
@@ -69,8 +74,8 @@ def build_contexts():
             # home / away rates averaged over the last 3 seasons (an anchor option)
             "mu0_3": (np.mean([m["hg"] for s3 in seasons[i - 3:i] for m in s3]),
                       np.mean([m["ag"] for s3 in seasons[i - 3:i] for m in s3])),
-            "r0": mc.sot_rate(last), "actual": mc.positions(S, teams), "weeks": [], "cps": [],
-            "pp": pp, "prior_champ2": champ["2nd"], "prior_champfull": champ["full"],
+            "r0": mc.sot_rate(last), "r0s": mc.metric_rates(last), "actual": mc.positions(S, teams), "weeks": [], "cps": [],
+            "pp": pp, "prior_champ2": champ.get("2nd"), "prior_champfull": champ.get("full"), "league": league,
         }
         weeks = {}
         for m in S:
@@ -86,7 +91,7 @@ def build_contexts():
 
 
 def _fit(ctx, played, cut, w, wd=None, k_home=1.0, lam_ha=None, anchor="last",
-         half_life=mc.APP_HALF_LIFE, lam=5.0, hist_mult=mc.APP_HIST_MULT, prior_mode="team", **_):
+         half_life=mc.APP_HALF_LIFE, lam=5.0, hist_mult=mc.APP_HIST_MULT, prior_mode="team", blend=None, **_):
     mu0 = ctx["mu0"] if anchor == "last" else ctx["mu0_3"]
     # Where each side starts: "team" = its own pre-season prior (production);
     # "flat" = every side at average; "flat_promoted" = established sides at
@@ -103,7 +108,8 @@ def _fit(ctx, played, cut, w, wd=None, k_home=1.0, lam_ha=None, anchor="last",
         pm = ctx["prior_mult"]
     return mc.dcp_fit(played, cut, ctx["y"], pm, ctx["promoted"],
                       mu0, ctx["r0"], lam, w_goals=w, w_goals_def=wd,
-                      k_home=k_home, lam_ha=lam_ha, half_life=half_life, hist_mult=hist_mult)
+                      k_home=k_home, lam_ha=lam_ha, half_life=half_life, hist_mult=hist_mult,
+                      blend=blend, r0s=ctx.get("r0s"))
 
 
 def score_games(ctxs, w, wd=None, **hk):
