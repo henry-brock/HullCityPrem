@@ -2579,29 +2579,35 @@
 // ═══════════════════════════════════════════════════
 // baseAtk/baseDef in goals/game; league rescaled so both average 1.40.
 // Retained: opponent-adjusted, 3-season time-decayed ratings (ratings.py) —
-// +2.8% out-of-sample vs single-season goals. Promoted: 2nd-half Championship
-// xG scaled to PL (promoted_analyzer.py). All 20 then rescaled to mean 1.40.
+// +2.8% out-of-sample vs single-season goals. Promoted: ONE shared prior for
+// all three — the average first PL season of every side promoted 2006/07–
+// 2025/26 (1.05 scored / 1.72 conceded per game before rescaling). This
+// replaced per-side Championship xG scaling (promoted_analyzer.py): rebuilt
+// walk-forward for every season since 2008 (champ_prior.py, prior_sweep.py),
+// it was no better on the fit seasons and none better held out (single games
+// 0.20450 vs 0.20445, final positions tied) — a side's own Championship form
+// added nothing the model could use. All 20 then rescaled to mean 1.40.
 const TEAMS = [
-  { id: 'arsenal',      name: 'Arsenal',           short: 'ARS', baseAtk: 1.76, baseDef: 0.69, col: '#EF0107', txt: '#fff' },
-  { id: 'astonvilla',   name: 'Aston Villa',        short: 'AVL', baseAtk: 1.4, baseDef: 1.36, col: '#7B003C', txt: '#fff' },
-  { id: 'bournemouth',  name: 'AFC Bournemouth',    short: 'BOU', baseAtk: 1.51, baseDef: 1.43, col: '#DA291C', txt: '#fff' },
-  { id: 'brentford',    name: 'Brentford',          short: 'BRE', baseAtk: 1.33, baseDef: 1.64, col: '#C8102E', txt: '#fff' },
-  { id: 'brighton',     name: 'Brighton & HA',      short: 'BHA', baseAtk: 1.54, baseDef: 1.28, col: '#0057B8', txt: '#fff' },
-  { id: 'chelsea',      name: 'Chelsea',            short: 'CHE', baseAtk: 1.61, baseDef: 1.27, col: '#034694', txt: '#fff' },
-  { id: 'coventry',     name: 'Coventry City',      short: 'COV', baseAtk: 1.03, baseDef: 1.88, col: '#99D6EA', txt: '#003087' },
-  { id: 'crystalpalace',name: 'Crystal Palace',     short: 'CRY', baseAtk: 1.31, baseDef: 1.32, col: '#1B458F', txt: '#fff' },
-  { id: 'everton',      name: 'Everton',            short: 'EVE', baseAtk: 1.16, baseDef: 1.46, col: '#003399', txt: '#fff' },
-  { id: 'fulham',       name: 'Fulham',             short: 'FUL', baseAtk: 1.36, baseDef: 1.32, col: '#1a1a1a', txt: '#fff' },
-  { id: 'hull',         name: 'Hull City',          short: 'HUL', baseAtk: 0.92, baseDef: 1.95, col: '#F5A12D', txt: '#000' },
-  { id: 'ipswich',      name: 'Ipswich Town',       short: 'IPS', baseAtk: 0.99, baseDef: 1.91, col: '#003882', txt: '#fff' },
-  { id: 'leeds',        name: 'Leeds United',       short: 'LEE', baseAtk: 1.27, baseDef: 1.32, col: '#FFCD00', txt: '#1D428A' },
-  { id: 'liverpool',    name: 'Liverpool',          short: 'LIV', baseAtk: 2.04, baseDef: 1.1, col: '#C8102E', txt: '#fff' },
-  { id: 'mancity',      name: 'Manchester City',    short: 'MCI', baseAtk: 1.97, baseDef: 0.88, col: '#6CABDD', txt: '#fff' },
-  { id: 'manutd',       name: 'Manchester United',  short: 'MUN', baseAtk: 1.6, baseDef: 1.39, col: '#DA291C', txt: '#fff' },
-  { id: 'newcastle',    name: 'Newcastle United',   short: 'NEW', baseAtk: 1.5, baseDef: 1.4, col: '#241F20', txt: '#fff' },
-  { id: 'nottmforest',  name: 'Nottm Forest',       short: 'NFO', baseAtk: 1.23, baseDef: 1.45, col: '#DD0000', txt: '#fff' },
-  { id: 'sunderland',   name: 'Sunderland',         short: 'SUN', baseAtk: 0.99, baseDef: 1.52, col: '#EB172B', txt: '#fff' },
-  { id: 'tottenham',    name: 'Tottenham Hotspur',  short: 'TOT', baseAtk: 1.45, baseDef: 1.43, col: '#132257', txt: '#fff' },
+  { id: 'arsenal',      name: 'Arsenal',           short: 'ARS', baseAtk: 1.75, baseDef: 0.7, col: '#EF0107', txt: '#fff' },
+  { id: 'astonvilla',   name: 'Aston Villa',        short: 'AVL', baseAtk: 1.39, baseDef: 1.39, col: '#7B003C', txt: '#fff' },
+  { id: 'bournemouth',  name: 'AFC Bournemouth',    short: 'BOU', baseAtk: 1.5, baseDef: 1.46, col: '#DA291C', txt: '#fff' },
+  { id: 'brentford',    name: 'Brentford',          short: 'BRE', baseAtk: 1.32, baseDef: 1.67, col: '#C8102E', txt: '#fff' },
+  { id: 'brighton',     name: 'Brighton & HA',      short: 'BHA', baseAtk: 1.53, baseDef: 1.31, col: '#0057B8', txt: '#fff' },
+  { id: 'chelsea',      name: 'Chelsea',            short: 'CHE', baseAtk: 1.6, baseDef: 1.3, col: '#034694', txt: '#fff' },
+  { id: 'coventry',     name: 'Coventry City',      short: 'COV', baseAtk: 1.05, baseDef: 1.76, col: '#99D6EA', txt: '#003087' },
+  { id: 'crystalpalace',name: 'Crystal Palace',     short: 'CRY', baseAtk: 1.3, baseDef: 1.35, col: '#1B458F', txt: '#fff' },
+  { id: 'everton',      name: 'Everton',            short: 'EVE', baseAtk: 1.15, baseDef: 1.49, col: '#003399', txt: '#fff' },
+  { id: 'fulham',       name: 'Fulham',             short: 'FUL', baseAtk: 1.35, baseDef: 1.35, col: '#1a1a1a', txt: '#fff' },
+  { id: 'hull',         name: 'Hull City',          short: 'HUL', baseAtk: 1.05, baseDef: 1.76, col: '#F5A12D', txt: '#000' },
+  { id: 'ipswich',      name: 'Ipswich Town',       short: 'IPS', baseAtk: 1.05, baseDef: 1.76, col: '#003882', txt: '#fff' },
+  { id: 'leeds',        name: 'Leeds United',       short: 'LEE', baseAtk: 1.26, baseDef: 1.35, col: '#FFCD00', txt: '#1D428A' },
+  { id: 'liverpool',    name: 'Liverpool',          short: 'LIV', baseAtk: 2.03, baseDef: 1.12, col: '#C8102E', txt: '#fff' },
+  { id: 'mancity',      name: 'Manchester City',    short: 'MCI', baseAtk: 1.96, baseDef: 0.9, col: '#6CABDD', txt: '#fff' },
+  { id: 'manutd',       name: 'Manchester United',  short: 'MUN', baseAtk: 1.59, baseDef: 1.42, col: '#DA291C', txt: '#fff' },
+  { id: 'newcastle',    name: 'Newcastle United',   short: 'NEW', baseAtk: 1.49, baseDef: 1.43, col: '#241F20', txt: '#fff' },
+  { id: 'nottmforest',  name: 'Nottm Forest',       short: 'NFO', baseAtk: 1.22, baseDef: 1.48, col: '#DD0000', txt: '#fff' },
+  { id: 'sunderland',   name: 'Sunderland',         short: 'SUN', baseAtk: 0.98, baseDef: 1.55, col: '#EB172B', txt: '#fff' },
+  { id: 'tottenham',    name: 'Tottenham Hotspur',  short: 'TOT', baseAtk: 1.44, baseDef: 1.46, col: '#132257', txt: '#fff' },
 ];
 
 // ═══════════════════════════════════════════════════
@@ -2933,7 +2939,7 @@ const DC_W_GOALS_MATCH  = 0.60;   // 60% goals / 40% SoT
 const DC_W_GOALS_SEASON = 0.40;   // 40% goals / 60% SoT
 // Stamped on every forward-test prediction (see forwardLog). Bump it whenever
 // the model or its constants change, so the log shows which model said what.
-const MODEL_VERSION = 'dc3 match60/season40 hl240 hist0.75 (2026-11-28)';
+const MODEL_VERSION = 'dc4 match60/season40 hl240 hist0.75 sharedPromoted (2026-11-28)';
 const DC_LAMBDA      = 5;      // pseudo-games pulling every team to average
 let   DC_DOUBT       = 0.60;   // share of the fit's own uncertainty simulated
 let   DC_DRIFT       = 0.01;   // log-strength drift per week, simulated

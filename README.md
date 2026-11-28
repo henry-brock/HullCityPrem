@@ -76,7 +76,11 @@ home xG = μ_home × atk_H × def_A        away xG = μ_away × atk_A × def_H
   plus — standing in for the seasons before — ×0.75 as many toward its
   pre-season prior as those seasons would weigh under the half-life (~18 games
   at 1 November, ~13 by March). Promoted sides, with no top-flight history, get
-  only the 5, so their results take over quickly.
+  only the 5, so their results take over quickly. All three promoted sides start
+  from **one shared prior**, the average first PL season of every side
+  promoted since 2006/07 (1.05 scored / 1.72 conceded per game). It replaced
+  per-side Championship xG scaling, which, rebuilt for every season since 2008
+  (`champ_prior.py`), was no better on the fit seasons and none better held out.
 - A fixed low-score correction ρ = −0.05.
 - Half-life and prior weight were tuned **together** by coordinate descent
   (`param_sweep.py`); one at a time they overlap and overshoot. Both models
@@ -129,6 +133,12 @@ uses one model.
 held-out seasons for both models):
 
 - Separate goals:SoT blends for attack and defence (`att_def_sweep.py`).
+- Starting every side at league average instead of its own prior
+  (`prior_sweep.py`). Much worse for both models (t = 8.1 single games, 5.2
+  final positions). With only this season's games in the browser, the prior
+  is the model's only memory of previous seasons, so removing it discards
+  them. (A model fed several seasons of actual results can start flat; that
+  version scored the same as this one.)
 - Home advantage (`home_sweep.py`). The league home/away rates are fitted each
   season, pulled toward last season's with a weight that fades as games are
   played. Alternatives tested: anchoring to a 3-season average, anchors from
@@ -191,6 +201,8 @@ only the code here is MIT-licensed.
 | `calibrate.py` | temperature (match) and noise-scale (season) adjustments, fit/test split |
 | `att_def_sweep.py` | separate attack / defence blends, fit/test split (rejected) |
 | `home_sweep.py` | home-advantage anchor and per-team home advantage, fit/test split (rejected) |
+| `prior_sweep.py` | where sides start: own prior, league average, shared or Championship-based promoted priors |
+| `champ_prior.py` | the Championship-based promoted prior, rebuilt walk-forward for any past season |
 | `param_sweep.py` | half-life, shrinkage, prior weight, ρ, drift and uncertainty share, by coordinate descent, fit/test split |
 | `method_compare.py` | replays 18 PL seasons: the live Dixon-Coles fit vs the previous model, calibration, RPS, relegation reliability, single games vs bookmakers |
 | `prior_backtest.py` | scores pre-season priors on a held-out season |

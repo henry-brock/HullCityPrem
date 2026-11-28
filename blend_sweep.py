@@ -38,6 +38,7 @@ from datetime import datetime, timedelta
 
 import numpy as np
 
+import champ_prior
 import method_compare as mc
 
 
@@ -52,6 +53,14 @@ def build_contexts():
         promoted = set(teams) - prev
         pp = mc.promoted_prior(seasons, i)
         prior = mc.ours_prior(seasons, i, teams, promoted, pp)
+        # The app's promoted-side method, rebuilt walk-forward (champ_prior.py),
+        # dropped in where the shared prior goes and rescaled with the rest.
+        champ = {}
+        for half in ("2nd", "full"):
+            cp = champ_prior.promoted_priors(y, promoted, half)
+            ov = {t: (a / mc.LEAGUE_AVG, d / mc.LEAGUE_AVG) for t, (a, d) in cp.items()}
+            pr = mc.ours_prior(seasons, i, teams, promoted, pp, override=ov)
+            champ[half] = {t: (v[0] / mc.LEAGUE_AVG, v[1] / mc.LEAGUE_AVG) for t, v in pr.items()}
         last = seasons[i - 1]
         ctx = {
             "i": i, "y": y, "teams": teams, "promoted": promoted,
@@ -61,6 +70,7 @@ def build_contexts():
             "mu0_3": (np.mean([m["hg"] for s3 in seasons[i - 3:i] for m in s3]),
                       np.mean([m["ag"] for s3 in seasons[i - 3:i] for m in s3])),
             "r0": mc.sot_rate(last), "actual": mc.positions(S, teams), "weeks": [], "cps": [],
+            "pp": pp, "prior_champ2": champ["2nd"], "prior_champfull": champ["full"],
         }
         weeks = {}
         for m in S:
@@ -76,9 +86,22 @@ def build_contexts():
 
 
 def _fit(ctx, played, cut, w, wd=None, k_home=1.0, lam_ha=None, anchor="last",
-         half_life=mc.APP_HALF_LIFE, lam=5.0, hist_mult=mc.APP_HIST_MULT, **_):
+         half_life=mc.APP_HALF_LIFE, lam=5.0, hist_mult=mc.APP_HIST_MULT, prior_mode="team", **_):
     mu0 = ctx["mu0"] if anchor == "last" else ctx["mu0_3"]
-    return mc.dcp_fit(played, cut, ctx["y"], ctx["prior_mult"], ctx["promoted"],
+    # Where each side starts: "team" = its own pre-season prior (production);
+    # "flat" = every side at average; "flat_promoted" = established sides at
+    # average, promoted sides at one shared historical promoted-side prior.
+    if prior_mode == "flat":
+        pm = {t: (1.0, 1.0) for t in ctx["prior_mult"]}
+    elif prior_mode == "champ2":
+        pm = ctx["prior_champ2"]
+    elif prior_mode == "champfull":
+        pm = ctx["prior_champfull"]
+    elif prior_mode == "flat_promoted":
+        pm = {t: (ctx["pp"] if t in ctx["promoted"] else (1.0, 1.0)) for t in ctx["prior_mult"]}
+    else:
+        pm = ctx["prior_mult"]
+    return mc.dcp_fit(played, cut, ctx["y"], pm, ctx["promoted"],
                       mu0, ctx["r0"], lam, w_goals=w, w_goals_def=wd,
                       k_home=k_home, lam_ha=lam_ha, half_life=half_life, hist_mult=hist_mult)
 

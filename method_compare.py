@@ -176,7 +176,7 @@ def promoted_prior(seasons, upto):
 # ═════════════════════════════════════════════════════════════════════════
 # OURS (mirrors index.html getTeamRatings / matchXG / teamSigma)
 # ═════════════════════════════════════════════════════════════════════════
-def ours_prior(seasons, i, teams, promoted, pp):
+def ours_prior(seasons, i, teams, promoted, pp, override=None):
     hist = []
     for k, s in enumerate(seasons[i - 3:i]):
         w = PRIOR_DECAY ** (2 - k)
@@ -184,7 +184,9 @@ def ours_prior(seasons, i, teams, promoted, pp):
     atk, dfn, _, _, _ = ratings_solve(hist)
     prior = {}
     for t in teams:
-        if t in promoted or t not in atk:
+        if override and t in override:          # e.g. Championship-based priors
+            prior[t] = [override[t][0], override[t][1]]
+        elif t in promoted or t not in atk:
             prior[t] = [pp[0], pp[1]]
         else:
             prior[t] = [atk[t], dfn[t]]
