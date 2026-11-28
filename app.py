@@ -61,6 +61,16 @@ def post_state():
         return jsonify({"error": str(exc)}), 500
 
 
+@app.route("/api/modelreport", methods=["GET"])
+def model_report():
+    """The replay behind the 'The model' page, written by model_report.py."""
+    path = ROOT / "cache" / "model_report.json"
+    try:
+        return jsonify(json.loads(path.read_text()))
+    except (FileNotFoundError, json.JSONDecodeError):
+        return jsonify({"missing": True})
+
+
 # ── forward test ─────────────────────────────────────────────────────────
 # The model's predictions, logged BEFORE results exist and then frozen, so
 # this season can be scored as a true out-of-sample test — immune to later

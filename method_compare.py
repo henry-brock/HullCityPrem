@@ -504,9 +504,9 @@ def checkpoint(season_games, cutoff):
 
 
 def run(seasons, test_idx, models, sims, lam, seed, single_games=True):
-    res = {cp: {m: {"pit": [], "rps": [], "rel": []} for m in models + ["even", "table"]}
+    res = {cp: {m: {"pit": [], "rps": [], "rel": [], "top5": []} for m in models + ["even", "table"]}
            for cp in ("nov", "mar")}
-    games_rps = {m: [] for m in models + ["book", "even", "season"]}
+    games_rps = {m: [] for m in models + ["book", "even", "season", "odds"]}
     rhos = []
 
     for i in test_idx:
@@ -608,6 +608,7 @@ def _score(bucket, pos, teams, actual, rng):
         dist = np.bincount(col, minlength=21)[1:] / S
         bucket["rps"].append(_pos_rps(dist, a))
         bucket["rel"].append(((col >= 18).mean(), a >= 18))
+        bucket["top5"].append(((col <= 5).mean(), a <= 5))
 
 
 def _single_games(seasons, i, S_games, teams, promoted, prior, dcp, sot_prev, models, lam, out,
@@ -633,6 +634,7 @@ def _single_games(seasons, i, S_games, teams, promoted, prior, dcp, sot_prev, mo
                 out["book"].append(rps3(m["odds"], o))
             out["even"].append(rps3((1 / 3, 1 / 3, 1 / 3), o))
             out["season"].append(i)
+            out["odds"].append(1 if m["odds"] else 0)   # which games the bookmaker scores cover
             for name in models:
                 if name.startswith("ours"):
                     r = rat_s if name in ("ours+sot", "ours+both") else rat

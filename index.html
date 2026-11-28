@@ -702,6 +702,81 @@
       height: 540px;
     }
 
+    /* ─── FORECAST ─── */
+    .fc-title { margin:0 0 4px; font-size:1.7rem; letter-spacing:0.01em; }
+    .fc-h3 { margin:0 0 4px; font-size:1.2rem; }
+    .fc-sub { font-size:0.82rem; color:var(--text-secondary); }
+    .fc-toggle { display:flex; gap:10px; margin:14px 0 6px; max-width:520px; }
+    .fc-toggle button { flex:1; padding:11px 14px; border-radius:10px; font:inherit; font-weight:700; font-size:0.92rem;
+      cursor:pointer; background:transparent; color:var(--text-primary,#e8e8f0); border:2px solid rgba(255,255,255,0.25); }
+    .fc-toggle button.on { background:var(--pl-green); color:#0b0b14; border-color:var(--pl-green); }
+    .fc-tbl { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }
+    .fc-tbl th { text-align:right; font-size:0.72rem; text-transform:uppercase; letter-spacing:0.06em; color:var(--text-secondary);
+      padding:10px 8px; border-bottom:2px solid rgba(255,255,255,0.35); font-weight:600; }
+    .fc-tbl th.tl, .fc-tbl td.tl { text-align:left; }
+    .fc-tbl td { text-align:right; padding:9px 8px; border-bottom:1px solid rgba(255,255,255,0.07); font-size:0.9rem; }
+    .fc-tbl td.pos { text-align:right; width:34px; color:var(--text-secondary); }
+    .fc-tbl td.pts { font-weight:800; }
+    .fc-tbl tr.hull td { background:rgba(245,161,45,0.10); }
+    .fc-tbl tr.hull td.team b { color:#F5A12D; }
+    .fc-tbl .zb { width:4px; padding:0; }
+    .fc-tbl .team { text-align:left; white-space:nowrap; }
+    .fc-tbl .team .badge { display:inline-block; vertical-align:-6px; margin-right:9px; width:22px; height:22px; border-radius:4px; }
+    .fc-tbl td.heat { font-weight:700; }
+    .fc-tbl td.dim { color:var(--text-secondary); }
+    .fc-legend { display:flex; flex-wrap:wrap; gap:16px; font-size:0.72rem; color:var(--text-secondary); padding:10px 8px 0; }
+    .fc-legend i { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:5px; vertical-align:-1px; }
+    .fc-gw { font-size:0.74rem; text-transform:uppercase; letter-spacing:0.08em; color:var(--text-secondary); margin:16px 0 4px;
+      padding-bottom:6px; border-bottom:2px solid rgba(255,255,255,0.3); }
+    .fc-game { padding:12px 0 14px; border-bottom:1px solid rgba(255,255,255,0.08); }
+    .fc-game.hull { background:rgba(245,161,45,0.07); margin:0 -12px; padding:12px 12px 14px; border-radius:8px; cursor:pointer; }
+    .fc-names { display:flex; align-items:center; gap:8px; font-weight:700; font-size:1rem; margin-bottom:8px; flex-wrap:wrap; }
+    .fc-names .v { color:var(--text-secondary); font-weight:400; font-size:0.85rem; }
+    .fc-names .badge { display:inline-block; width:20px; height:20px; border-radius:4px; vertical-align:-5px; margin-right:6px; }
+    .fc-bar { display:flex; height:14px; border-radius:4px; overflow:hidden; border:2px solid rgba(255,255,255,0.35); }
+    .fc-bar > div { height:100%; }
+    .fc-chances { display:flex; justify-content:space-between; margin-top:6px; }
+    .fc-chances div { text-align:center; }
+    .fc-chances div:first-child { text-align:left; } .fc-chances div:last-child { text-align:right; }
+    .fc-chances b { display:block; font-size:1.35rem; line-height:1.1; }
+    .fc-chances span { font-size:0.74rem; color:var(--text-secondary); }
+    .fc-foot { font-size:0.8rem; color:var(--text-secondary); line-height:1.7; padding:4px 4px 28px; }
+    .fc-foot a { color:var(--pl-green); cursor:pointer; }
+    @media (min-width: 900px) { #fc-games .fc-grid { display:grid; grid-template-columns:1fr 1fr; column-gap:36px; } }
+    @media (max-width: 560px) {
+      .fc-tbl { table-layout: fixed; }
+      .fc-tbl th, .fc-tbl td { padding: 8px 3px; font-size: 0.8rem; }
+      .fc-tbl th { font-size: 0.64rem; letter-spacing: 0.03em; }
+      .fc-tbl .team { overflow: hidden; text-overflow: ellipsis; }
+      .fc-tbl .team .badge { width: 17px; height: 17px; margin-right: 6px; vertical-align: -4px; }
+      .fc-tbl th.c-pos { width: 24px; }
+      .fc-tbl th.c-n { width: 24px; }
+      .fc-tbl th.c-gd { width: 34px; }
+      .fc-tbl th.c-pts { width: 34px; }
+      .fc-tbl th.c-pct { width: 46px; }
+      .fc-tbl th.c-rel { width: 58px; }
+      .fc-hide-xs { display: none; }
+      .fc-toggle { max-width: none; }
+    }
+
+    /* ─── THE MODEL ─── */
+    .tm-sec { padding:18px 20px 20px; }
+    .tm-sec h3 { margin:0 0 6px; font-size:1.2rem; }
+    .tm-sec h4 { margin:18px 0 6px; font-size:0.98rem; }
+    .tm-sec p { font-size:0.84rem; color:var(--text-secondary); line-height:1.55; margin:6px 0 10px; }
+    .tm-two { display:grid; grid-template-columns:1fr 1fr; gap:28px; }
+    @media (max-width: 760px) { .tm-two { grid-template-columns:1fr; gap:6px; } }
+    .tm-big { font-size:2.1rem; font-weight:800; line-height:1.1; }
+    .tm-brow { display:grid; grid-template-columns:104px 1fr 54px; align-items:center; gap:10px; padding:4px 0; font-size:0.84rem; }
+    .tm-brow b { text-align:right; font-variant-numeric:tabular-nums; }
+    .tm-bt { position:relative; height:14px; background:rgba(255,255,255,0.06); border-radius:3px; }
+    .tm-bf { height:100%; background:var(--pl-green); border-radius:3px; }
+    .tm-dash { position:absolute; left:50%; top:-3px; bottom:-3px; border-left:2px dashed rgba(255,255,255,0.6); }
+    .tm-tbl td.best, .tm-tbl td.best b { color:var(--pl-green); font-weight:800; }
+    .tm-def { display:grid; grid-template-columns:200px 1fr; gap:6px 18px; font-size:0.86rem; }
+    .tm-def dt { color:var(--text-secondary); } .tm-def dd { margin:0; font-weight:600; }
+    @media (max-width: 560px) { .tm-def { grid-template-columns:1fr; } .tm-def dd { margin-bottom:8px; } }
+
     /* ─── NEXT MATCH ─── */
     .nm2-hero { display:grid; grid-template-columns:1fr auto 1fr; align-items:center; gap:12px; padding:18px 16px 6px; }
     .nm2-side { display:flex; flex-direction:column; align-items:center; gap:6px; text-align:center; }
@@ -1861,6 +1936,7 @@
 
 <nav class="nav">
   <button class="nav-btn active" data-tab="home"       onclick="showTab('home')">🏠 Home</button>
+  <button class="nav-btn"        data-tab="forecast"   onclick="showTab('forecast')">Forecast</button>
   <span class="nav-div"></span>
   <button class="nav-btn"        data-tab="table"      onclick="showTab('table')">Table<span class="caret">▾</span></button>
   <button class="nav-btn"        data-tab="live"       onclick="showTab('live')">Live</button>
@@ -2123,6 +2199,47 @@
   </section>
 
   <!-- ═══ NEXT MATCH TAB ═══ -->
+  <!-- ═══ FORECAST ═══ -->
+  <section id="tab-forecast" class="section">
+    <div class="card" style="margin-bottom:16px">
+      <div style="padding:20px 20px 6px">
+        <h2 class="fc-title">Premier League</h2>
+        <div class="fc-sub" id="fc-upto"></div>
+        <div class="fc-toggle">
+          <button id="fc-btn-now"  onclick="setForecastView('now')">Table now</button>
+          <button id="fc-btn-pred" onclick="setForecastView('pred')">Predicted</button>
+        </div>
+      </div>
+      <div id="fc-table" style="padding:6px 12px 16px;overflow-x:auto"></div>
+    </div>
+
+    <div class="card" style="margin-bottom:16px">
+      <div style="padding:18px 20px 4px">
+        <h3 class="fc-h3">Next games</h3>
+        <div class="fc-sub">Enough games for every team to play once, with the chance of each result.</div>
+      </div>
+      <div id="fc-games" style="padding:4px 20px 18px"></div>
+    </div>
+
+    <div class="fc-foot" id="fc-foot"></div>
+  </section>
+
+  <!-- ═══ THE MODEL ═══ -->
+  <section id="tab-themodel" class="section">
+    <div class="card" style="margin-bottom:16px">
+      <div style="padding:20px 20px 12px">
+        <h2 class="fc-title">The model</h2>
+        <div class="fc-sub">How the forecasts are made, and how honest their chances have been when every past season is replayed.</div>
+        <div class="fc-toggle" style="max-width:660px">
+          <button id="tm-btn-held" onclick="setModelScope('held')">Held out</button>
+          <button id="tm-btn-all"  onclick="setModelScope('all')">All seasons</button>
+        </div>
+        <div class="fc-sub" id="tm-scope-note"></div>
+      </div>
+    </div>
+    <div id="tm-body"></div>
+  </section>
+
   <section id="tab-nextmatch" class="section">
 
     <!-- 1. Header -->
@@ -3985,6 +4102,8 @@ function renderStrTable() {
 // which keeps the top bar readable. The underlying sections are untouched —
 // a group just decides which of them is visible and draws a second-level bar.
 const TAB_GROUPS = {
+  forecast:  [['forecast',      'Premier League'],
+              ['themodel',      'The model']],
   table:     [['table',         'League table'],
               ['xgtable',       'xG table']],
   matchweek: [['matchweek',     'Fixtures'],
@@ -4035,6 +4154,8 @@ const TAB_INIT = {
   ifsafe:        () => renderIfSafe(),
   settings:      () => { renderSettings(); renderModelCheck(); },
   nextmatch:     () => initNextMatch(),
+  forecast:      () => initForecast(),
+  themodel:      () => initTheModel(),
 };
 
 function showTab(name) {
@@ -6305,6 +6426,9 @@ function drawStrength(b, s, g1, g2) {
 }
 
 let _mcResult = null;   // full sim output, reused by run-in / scenarios
+// Identifies the state a simulation was run on, so a stored result can be told
+// apart from a stale one: games played, any deductions, and the model version.
+function _simKey() { return STATE.results.length + '|' + JSON.stringify(POINT_DEDUCTIONS) + '|' + MODEL_VERSION; }
 let _relWhenHullSurvives = null;   // each team's relegation % in the seasons Hull survive
 
 let _mcBusy = false;
@@ -6786,7 +6910,7 @@ async function runMC() {
   });
   // 95% Monte-Carlo margin (conservative binomial bound; antithetic ≤ this)
   const mcMargin = (1.96 * Math.sqrt(0.25 / N) * 100).toFixed(2);
-  _mcResult = { N, stat, mcMargin };
+  _mcResult = { N, stat, mcMargin, key: _simKey() };
 
   // Save Hull City's trend snapshot: ONE point per matchweek, replaced by each
   // run during that week and settled by the run once all 10 games are played.
@@ -7331,6 +7455,320 @@ async function runImport() {
 // ═══════════════════════════════════════════════════
 // NEXT MATCH PAGE
 // ═══════════════════════════════════════════════════
+// ═══════════════════════════════════════════════════
+// FORECAST — a one-page summary: the table now or as predicted, and the
+// next round of games with each result's chance. Everything comes from the
+// same model functions as the other pages: win/draw/loss from the match
+// model (exact, not simulated), the predicted table from a season
+// simulation run here on the season model.
+// ═══════════════════════════════════════════════════
+let _fcView = 'now';
+const FC_SIMS = 20000;
+const _fcSimCache = { key: null, promise: null, at: null };
+const _FC_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August',
+                    'September', 'October', 'November', 'December'];
+const _fcDate = d => `${d.getUTCDate()} ${_FC_MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+
+function setForecastView(v) { _fcView = v; renderForecast(); }
+function initForecast() { renderForecast(); }
+
+function _fcZone(pos) {
+  if (pos <= 5) return '#1e90ff';
+  if (pos <= 7) return '#ff8c00';
+  if (pos === 8) return '#ffd700';
+  if (pos >= 18) return '#dc143c';
+  return 'transparent';
+}
+
+function _fcSim() {
+  const key = _simKey();
+  // The League Odds run (and the Survival tab, which shares its pass) already
+  // holds every team's finishing distribution. If it is current, show THAT, so
+  // this page and League Odds can never disagree and nothing is simulated twice.
+  if (_mcResult && _mcResult.key === key && _mcResult.stat) {
+    const teams = {};
+    TEAMS.forEach(t => {
+      const st = _mcResult.stat[t.id];
+      let avgPos = 0; st.dist.forEach((p, i) => { avgPos += (i + 1) * p; });
+      teams[t.id] = { pts: st.xpts, lo: st.ptsLo, hi: st.ptsHi, avgPos,
+                      title: st.title / 100, top5: st.cl / 100, rel: st.rel / 100 };
+    });
+    return Promise.resolve({ N: _mcResult.N, teams, source: 'League Odds' });
+  }
+  if (_fcSimCache.key === key) return _fcSimCache.promise;
+  const played = playedSet();
+  const unplayed = ALL_FIXTURES.filter(f => !played.has(f.homeId + ':' + f.awayId));
+  const promise = (async () => {
+    if (!unplayed.length) return { finished: true };
+    const base = {}; TEAMS.forEach(t => { base[t.id] = getSeasonRatings(t.id); });
+    const acc = await _mcParallel(FC_SIMS, base, STATE.results, unplayed, simSigmas(unplayed.length),
+                                  _expectedOrder(), () => {});
+    if (!acc) return null;
+    const N = acc.N, teams = {};
+    TEAMS.forEach(t => {
+      const pc = acc.posCount[t.id], mean = acc.ptsSum[t.id] / N;
+      const sd = Math.sqrt(Math.max(0, acc.ptsSqSum[t.id] / N - mean * mean));
+      const sum = (lo, hi) => { let x = 0; for (let q = lo; q <= hi; q++) x += pc[q]; return x / N; };
+      let avgPos = 0; for (let q = 1; q <= 20; q++) avgPos += q * pc[q] / N;
+      const ded = POINT_DEDUCTIONS[t.id] || 0;
+      teams[t.id] = { pts: mean, lo: Math.max(-ded, Math.round(mean - 1.645 * sd)),
+                      hi: Math.min(114 - ded, Math.round(mean + 1.645 * sd)),
+                      avgPos, title: sum(1, 1), top5: sum(1, 5), rel: sum(18, 20) };
+    });
+    return { N, teams, source: 'fresh' };
+  })();
+  _fcSimCache.key = key; _fcSimCache.promise = promise; _fcSimCache.at = new Date();
+  promise.then(r => { if (!r && _fcSimCache.key === key) _fcSimCache.key = null; });
+  return promise;
+}
+
+// The next round: unplayed fixtures in fixture-list order, until every team
+// has a game. (The list is ordered by gameweek then kick-off.)
+function _fcNextGames() {
+  const played = playedSet(), seen = new Set(), out = [];
+  for (const f of ALL_FIXTURES) {
+    if (played.has(f.homeId + ':' + f.awayId)) continue;
+    out.push(f); seen.add(f.homeId); seen.add(f.awayId);
+    if (seen.size === TEAMS.length) break;
+  }
+  return out;
+}
+
+function renderForecast() {
+  // Header: how current the results are.
+  let latest = -Infinity;
+  STATE.results.forEach(r => { const d = _resultDate(r.date); if (d > latest) latest = d; });
+  document.getElementById('fc-upto').textContent = isFinite(latest)
+    ? `Results up to ${_fcDate(new Date(latest))}` : 'No results yet';
+  document.getElementById('fc-btn-now').className  = _fcView === 'now'  ? 'on' : '';
+  document.getElementById('fc-btn-pred').className = _fcView === 'pred' ? 'on' : '';
+
+  const legend = `<div class="fc-legend">
+    <span><i style="background:#1e90ff"></i>Top 5</span><span><i style="background:#ff8c00"></i>6th–7th</span>
+    <span><i style="background:#ffd700"></i>8th</span><span><i style="background:#dc143c"></i>Relegation</span></div>`;
+  const host = document.getElementById('fc-table');
+
+  if (_fcView === 'now') {
+    const rows = buildTable(STATE.results);
+    host.innerHTML = `<table class="fc-tbl"><thead><tr>
+      <th class="c-pos"></th><th class="zb"></th><th class="tl">Team</th><th class="c-n">P</th><th class="c-n">W</th><th class="c-n">D</th><th class="c-n">L</th><th class="c-gd">GD</th><th class="c-pts">Pts</th></tr></thead><tbody>
+      ${rows.map((r, i) => {
+        const t = teamMap[r.id], gd = r.gf - r.ga;
+        return `<tr class="${r.id === 'hull' ? 'hull' : ''}"><td class="pos">${i + 1}</td>
+          <td class="zb" style="background:${_fcZone(i + 1)}"></td>
+          <td class="team tl"><span class="badge" style="background:${t.col};${_crest(t.id)}"></span><b>${_escHTML(t.name)}</b></td>
+          <td>${r.p}</td><td>${r.w}</td><td>${r.d}</td><td>${r.l}</td>
+          <td>${gd > 0 ? '+' + gd : gd < 0 ? '−' + Math.abs(gd) : 0}</td><td class="pts">${_ptsHTML(r)}</td></tr>`;
+      }).join('')}</tbody></table>${legend}`;
+  } else {
+    host.innerHTML = '<div class="fc-sub" style="padding:24px 8px">Simulating the rest of the season…</div>';
+    _fcSim().then(res => {
+      if (_fcView !== 'pred') return;                       // toggled away meanwhile
+      if (!res) {
+        host.innerHTML = '<div class="fc-sub" style="padding:24px 8px">The simulation could not run in this browser (Web Workers unavailable). Run League Odds from the Simulate tab instead.</div>';
+        return;
+      }
+      if (res.finished) {
+        host.innerHTML = '<div class="fc-sub" style="padding:24px 8px">The season is complete — the table above is final.</div>';
+        return;
+      }
+      const order = TEAMS.map(t => t.id).sort((a, b) => res.teams[b].pts - res.teams[a].pts || res.teams[a].avgPos - res.teams[b].avgPos);
+      const heat = (p, rgb) => `style="background:rgba(${rgb},${(Math.min(1, p) * 0.5).toFixed(2)})"`;
+      const pc = p => p < 0.005 ? '–' : p >= 0.995 ? '>99%' : p < 0.1 ? (p * 100).toFixed(1) + '%' : Math.round(p * 100) + '%';
+      host.innerHTML = `<table class="fc-tbl"><thead><tr>
+        <th class="c-pos"></th><th class="zb"></th><th class="tl">Team</th><th class="c-pts">Pts</th><th class="fc-hide-xs">Range</th><th class="fc-hide-xs">Avg pos.</th><th class="c-pct">Title</th><th class="c-pct">Top 5</th><th class="c-rel">Relegated</th></tr></thead><tbody>
+        ${order.map((id, i) => {
+          const t = teamMap[id], r = res.teams[id];
+          return `<tr class="${id === 'hull' ? 'hull' : ''}"><td class="pos">${i + 1}</td>
+            <td class="zb" style="background:${_fcZone(i + 1)}"></td>
+            <td class="team tl"><span class="badge" style="background:${t.col};${_crest(t.id)}"></span><b>${_escHTML(t.name)}</b></td>
+            <td class="pts">${Math.round(r.pts)}</td><td class="dim fc-hide-xs">${r.lo}–${r.hi}</td><td class="dim fc-hide-xs">${r.avgPos.toFixed(1)}</td>
+            <td class="heat" ${heat(r.title, '0,200,83')}>${pc(r.title)}</td>
+            <td class="heat" ${heat(r.top5, '30,144,255')}>${pc(r.top5)}</td>
+            <td class="heat" ${heat(r.rel, '229,57,53')}>${pc(r.rel)}</td></tr>`;
+        }).join('')}</tbody></table>${legend}
+        <div class="fc-sub" style="padding:8px 8px 0">Predicted points and the range they could finish in (90%), and each team's chance of the title, a top-5 finish and relegation — from ${res.N.toLocaleString()} simulated seasons${res.source === 'League Odds' ? ' (the League Odds run)' : ''}.</div>`;
+    });
+  }
+
+  // Next games, grouped by gameweek.
+  const idx = _fixtureIndex(), groups = {};
+  _fcNextGames().forEach(f => { (groups[Math.floor((idx[f.homeId + ':' + f.awayId] ?? 0) / 10) + 1] ||= []).push(f); });
+  const gamesHtml = Object.keys(groups).map(gw => `<div class="fc-gw">Gameweek ${gw}</div><div class="fc-grid">
+    ${groups[gw].map(f => {
+      const P = _matchProbs(f.homeId, f.awayId), h = teamMap[f.homeId], a = teamMap[f.awayId];
+      const isHull = f.homeId === 'hull' || f.awayId === 'hull';
+      const n = x => Math.round(x * 100) + '%';
+      return `<div class="fc-game${isHull ? ' hull' : ''}" ${isHull ? `onclick="showTab('nextmatch')" title="Open the Next Match page"` : ''}>
+        <div class="fc-names"><span><span class="badge" style="background:${h.col};${_crest(h.id)}"></span>${_escHTML(h.name)}</span>
+          <span class="v">v</span><span><span class="badge" style="background:${a.col};${_crest(a.id)}"></span>${_escHTML(a.name)}</span></div>
+        <div class="fc-bar"><div style="flex:${P.pH};background:#00c853"></div><div style="flex:${P.pD};background:#8a8aa0"></div><div style="flex:${P.pA};background:#e53935"></div></div>
+        <div class="fc-chances"><div><b>${n(P.pH)}</b><span>Home</span></div><div><b>${n(P.pD)}</b><span>Draw</span></div><div><b>${n(P.pA)}</b><span>Away</span></div></div></div>`;
+    }).join('')}</div>`).join('');
+  document.getElementById('fc-games').innerHTML = gamesHtml || '<div class="fc-sub" style="padding:14px 0">No games left to play.</div>';
+
+  document.getElementById('fc-foot').innerHTML =
+    `Match chances come from the match model; the predicted table from a season simulation on the season model.<br>
+     Made on ${_fcDate(new Date())}. Model <code>${MODEL_VERSION}</code>.
+     <a onclick="showTab('settings')">How well the model is doing ›</a>`;
+}
+
+// ═══════════════════════════════════════════════════
+// THE MODEL — how the forecasts are made and how honest they have been.
+// The figures come from model_report.py, which replays every past season from
+// 1 November and 1 March (the model sees only games before that day) and saves
+// cache/model_report.json. Opening this page runs nothing: it reads that file,
+// plus the live team ratings. Held-out seasons played no part in choosing any
+// setting, so they are the honest numbers and the default.
+// ═══════════════════════════════════════════════════
+let _tmScope = 'held';
+let _tmReport;                          // undefined = not loaded yet, null = missing
+
+function setModelScope(v) { _tmScope = v; renderTheModel(); }
+
+async function initTheModel() {
+  if (!_tmReport) {
+    try {
+      const r = await fetch('/api/modelreport');
+      const d = r.ok ? await r.json() : null;
+      _tmReport = d && !d.missing ? d : null;
+    } catch (e) { _tmReport = null; }
+  }
+  renderTheModel();
+}
+
+function renderTheModel() {
+  const body = document.getElementById('tm-body');
+  const R = _tmReport;
+  document.getElementById('tm-btn-held').className = _tmScope === 'held' ? 'on' : '';
+  document.getElementById('tm-btn-all').className  = _tmScope === 'all'  ? 'on' : '';
+  if (!R) {
+    document.getElementById('tm-scope-note').textContent = '';
+    body.innerHTML = `<div class="card"><div class="tm-sec"><h3>No model report yet</h3>
+      <p>This page shows how the model did when every past season was replayed. That replay is run once,
+      offline, and saved — run <code>python3 model_report.py</code> in the project folder, then reload.</p></div></div>`;
+    return;
+  }
+  const M = R.meta, S = R[_tmScope], held = _tmScope === 'held';
+  const heldLabel = M.heldOutLabel || `${M.heldOutFrom}/${String(M.heldOutFrom + 1).slice(2)} to ${M.lastSeason}/${String(M.lastSeason + 1).slice(2)}`;
+  document.getElementById('tm-btn-held').textContent = `Held out (${heldLabel})`;
+  document.getElementById('tm-btn-all').textContent  = `All ${M.nSeasons} seasons`;
+  document.getElementById('tm-scope-note').textContent = held
+    ? `${M.nHeldOut} seasons that played no part in choosing any setting — the honest test. (Settings were tuned on the ${M.nSeasons - M.nHeldOut} seasons before them.)`
+    : `Every season from ${M.seasons.split(' ')[0]}. Includes the seasons the settings were tuned on, so it flatters the model a little.`;
+
+  const pct1 = x => (x * 100).toFixed(1) + '%';
+  const pc0 = x => x == null ? '—' : x < 0.005 ? '<1%' : x >= 0.995 ? '>99%' : Math.round(x * 100) + '%';
+  const r3 = x => x.toFixed(3);
+  const CUR = 'dcp+off', PREV = 'ours';
+  const CP = [['nov', 'From 1 November'], ['mar', 'From 1 March']];
+  const LAB = ['Top tenth', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th', '9th', 'Bottom tenth'];
+
+  // 1. How sure the forecasts are
+  const cal = CP.map(([k, label]) => {
+    const c = S.calibration[k][CUR], pv = S.calibration[k][PREV];
+    return `<div><h4>${label}</h4>
+      <div class="tm-big">${pct1(c.outer)}</div>
+      <p style="margin-top:2px">of real finishes fell in the outer tenths of the range. An honest forecast puts 20% there.
+        <span style="opacity:.8">Previous model: ${pct1(pv.outer)}.</span></p>
+      ${c.hist.map((h, i) => `<div class="tm-brow"><span>${LAB[i]}</span>
+        <div class="tm-bt"><div class="tm-bf" style="width:${Math.min(100, h / 0.2 * 100)}%"></div><i class="tm-dash"></i></div>
+        <b>${pct1(h)}</b></div>`).join('')}
+      <p style="margin-top:6px">The dashed line is an honest 10% in each tenth. ${c.n} team-seasons, so each bar moves by about ±${(Math.sqrt(0.09 / c.n) * 100).toFixed(1)} points on chance alone: look at the overall shape and the outer-tenths figure, not any single bar.</p></div>`;
+  }).join('');
+
+  // 2. When it said a team would go down, or finish in the top five
+  const relTable = rows => `<table class="fc-tbl tm-tbl"><thead><tr><th class="tl">Chance given</th><th>Teams</th><th>Said</th><th>Happened</th></tr></thead><tbody>
+    ${rows.map(r => `<tr><td class="tl">${r.label}</td><td>${r.teams}</td><td>${pc0(r.said)}</td><td><b>${pc0(r.happened)}</b></td></tr>`).join('')}</tbody></table>`;
+  const rel = CP.map(([k, label]) => `<div><h4>${label}</h4>
+      <div class="fc-sub" style="margin:8px 0 2px">Relegation</div>${relTable(S.reliability[k].relegation)}
+      <div class="fc-sub" style="margin:14px 0 2px">Top five</div>${relTable(S.reliability[k].top5)}</div>`).join('');
+
+  // 3. The scores
+  const fr = (k, key) => S.finishRps[k][key];
+  const bestOf = vals => Math.min(...vals);
+  const fRows = [['Current model', 'current'], ['Previous model', 'previous'], ['An even guess', 'even'], ['The table as it stood', 'table']];
+  const finTbl = `<table class="fc-tbl tm-tbl"><thead><tr><th class="tl"></th><th>From 1 November</th><th>From 1 March</th></tr></thead><tbody>
+    ${fRows.map(([l, key]) => `<tr><td class="tl">${l}</td>${CP.map(([k]) =>
+      `<td class="${fr(k, key) === bestOf(fRows.map(x => fr(k, x[1]))) ? 'best' : ''}">${r3(fr(k, key))}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+  const G = S.games;
+  const gRows = [['Current model', G.currentOnOddsGames], ['Previous model', G.previousOnOddsGames],
+                 ['Bookmakers', G.bookmakers], ['An even guess', G.evenOnOddsGames ?? G.even]];
+  const gBest = bestOf(gRows.map(x => x[1]));
+  const gameTbl = `<table class="fc-tbl tm-tbl"><thead><tr><th class="tl"></th><th>Score</th></tr></thead><tbody>
+    ${gRows.map(([l, v]) => `<tr><td class="tl">${l}</td><td class="${v === gBest ? 'best' : ''}">${r3(v)}</td></tr>`).join('')}</tbody></table>`;
+
+  // 4. What the model makes of each team (live)
+  const f = teamFit(undefined, 'match');
+  const teamRows = TEAMS.map(t => ({ t, a: f.atk[f.ix[t.id]], d: f.dfn[f.ix[t.id]] }))
+    .sort((x, y) => y.a / y.d - x.a / x.d);
+  const teamTbl = `<table class="fc-tbl tm-tbl"><thead><tr><th class="tl">Team</th><th>Attack</th><th>Defence</th></tr></thead><tbody>
+    ${teamRows.map(({ t, a, d }) => `<tr class="${t.id === 'hull' ? 'hull' : ''}"><td class="team tl"><span class="badge" style="background:${t.col};${_crest(t.id)}"></span><b>${_escHTML(t.name)}</b></td>
+      <td>${a.toFixed(2)}</td><td>${d.toFixed(2)}</td></tr>`).join('')}</tbody></table>`;
+
+  // 5. Goals against shots on target
+  const P = R.persistence;
+  const perTbl = `<table class="fc-tbl tm-tbl"><thead><tr><th class="tl">Games played</th><th>Finishing</th><th>Keeping</th><th>Together</th></tr></thead><tbody>
+    ${['10', '20', '30'].map(n => `<tr><td class="tl">After ${n} games</td>${['finishing', 'keeping', 'together'].map(k =>
+      `<td>${Math.round(P[n][k] * 100)}%</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+
+  // 6. The settings
+  const def = [
+    ['The model', 'Dixon-Coles. Each team\'s attack and defence, a home and an away scoring rate and a correction for low scores, fitted to this season\'s games, with the seasons before standing in as a pre-season prior; every team pulled a little towards average.'],
+    ['Goals and shots', `Match model ${Math.round(DC_W_GOALS_MATCH * 100)}% goals, ${Math.round((1 - DC_W_GOALS_MATCH) * 100)}% shots on target. Season model ${Math.round(DC_W_GOALS_SEASON * 100)}% goals, ${Math.round((1 - DC_W_GOALS_SEASON) * 100)}% shots on target.`],
+    ['Older games', `Count half as much after ${DC_HALF_LIFE} days`],
+    ['Pull towards average', `${DC_LAMBDA} games\' worth, plus the prior`],
+    ['Doubt', `${Math.round(DC_DOUBT * 100)}% of the fit\'s own doubt about each team`],
+    ['Drift', `About ${Math.round(DC_DRIFT * 100)}% a week`],
+    ['Low-score correction', `${DC_RHO}`],
+    ['Simulated seasons', `200,000 on League Odds and Survival; 20,000 on a fresh Forecast`],
+    ['Seasons replayed', `${M.seasons}, ${M.sims.toLocaleString()} simulated seasons at each checkpoint`],
+    ['Settings tuned on', `${M.firstSeason}/${String(M.firstSeason + 1).slice(2)} to ${M.heldOutFrom - 1}/${String(M.heldOutFrom).slice(2)}; held out from ${M.heldOutFrom}/${String(M.heldOutFrom + 1).slice(2)}`],
+    ['Model', `<code>${MODEL_VERSION}</code>`],
+    ['Replay made on', M.madeOn],
+  ];
+
+  body.innerHTML = `
+    <div class="card" style="margin-bottom:16px"><div class="tm-sec">
+      <h3>How sure the forecasts are</h3>
+      <p>Every season from ${M.seasons.split(' ')[0]} to ${M.seasons.split(' ')[2]} was replayed, ${M.nSeasons} in all. The model saw only the games before the day: this season's results, with the seasons before standing in as a prior. The rest of the season was simulated. For each team, the chart shows where it really finished within the range the simulations gave it, from the top of the range to the bottom.</p>
+      <p>Too much at the two ends means the ranges are too narrow: teams finish higher or lower than the forecast thought they could.</p>
+      <div class="tm-two">${cal}</div></div></div>
+
+    <div class="card" style="margin-bottom:16px"><div class="tm-sec">
+      <h3>When it said a team would go down, or finish in the top five</h3>
+      <p>Teams are grouped by the chance they were given. An honest forecast has what happened close to what it said.</p>
+      <div class="tm-two">${rel}</div></div></div>
+
+    <div class="card" style="margin-bottom:16px"><div class="tm-sec">
+      <h3>The scores</h3>
+      <p>The ranked probability score: 0 is perfect, and lower is better. It rewards honest chances. For where teams finished, it knows a forecast one place out is nearer than one ten places out; for a single game, that a draw is nearer a home win than an away win. The <b>previous model</b> blended a pre-season prior with this season's goals, used flat correlated noise, mismatch damping and 2–2 / 0–1 boosts.</p>
+      <div class="tm-two">
+        <div><h4>Where teams finished</h4>${finTbl}</div>
+        <div><h4>Single games, each from 1 November</h4>${gameTbl}
+          <p style="margin-top:8px">${G.n.toLocaleString()} games${G.nOdds === G.n ? ', each with bookmaker odds' : ` (${G.nOdds.toLocaleString()} with bookmaker odds)`}. Each game is scored on the model fitted again as its week starts, on every game before that week. The bookmakers are a yardstick: only their score is shown.</p></div>
+      </div></div></div>
+
+    <div class="card" style="margin-bottom:16px"><div class="tm-sec">
+      <h3>What the model makes of each team</h3>
+      <p>Attack is how many times an average side's goals a team scores against an average defence: above 1 is better. Defence is how many times an average side's goals it lets in against an average attack: below 1 is better. The strongest team is first. These are the match model's ratings, refitted live from this season's results.</p>
+      <p>An average home side scores ${f.mh.toFixed(2)} goals a game, and an average away side ${f.ma.toFixed(2)}. The low-score correction is ${DC_RHO}: 0–0 and 1–1 are a little likelier, and 1–0 and 0–1 a little less likely, than if each side scored on its own.</p>
+      ${teamTbl}</div></div>
+
+    <div class="card" style="margin-bottom:16px"><div class="tm-sec">
+      <h3>Goals against shots on target</h3>
+      <p>Finishing is a team's goals against what its shots on target usually lead to. Keeping is the goals it let in against the shots on target it faced: the keeper's saves and the defenders keeping shots to poor chances, together. Together is the two added up: goal difference against what the shots usually lead to. Shots on target alone can't tell them apart.</p>
+      <h4>How much of a gap lasted for the rest of a season</h4>
+      ${perTbl}
+      <p style="margin-top:8px">Worked out from every Premier League team-season, ${P['10'].n} in all (2005/06–2025/26): each team's gap after that many games, against the rest of its season. This is why the model goes more by shots on target than by goals, and why a team far above or below its shots tends to be pulled back.</p></div></div>
+
+    <div class="card" style="margin-bottom:16px"><div class="tm-sec">
+      <h3>The settings</h3>
+      <dl class="tm-def">${def.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl></div></div>
+
+    <div class="fc-foot"><a onclick="showSub('forecast')">‹ Premier League</a></div>`;
+}
+
 // ═══════════════════════════════════════════════════
 // NEXT MATCH — Hull's next fixture: prediction, survival stakes, stats, form,
 // players and style. Everything model-based comes from the same functions

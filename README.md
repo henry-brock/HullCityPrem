@@ -13,6 +13,18 @@ simulation in Web Workers, no external JS dependencies.
 
 ## What it does
 
+- **Forecast page** — a one-page summary: the table now or *Predicted* (expected
+  points, the range they could finish in, each team's chance of the title, a
+  top-5 finish and relegation, from 20,000 simulated seasons), then the next round
+  of games with each result's chance.
+- **The model page** (a sub-tab of Forecast) — how the forecasts are made and how
+  honest they have been: where teams really finished within their simulated range,
+  relegation and top-5 chances against what happened, ranked probability scores
+  against the bookmakers, the live team ratings, and how much of a finishing or
+  keeping gap lasts. Held-out seasons are shown by default. The figures come from
+  `python3 model_report.py`, which replays every season once and saves
+  `cache/model_report.json`; the page only reads it (re-run after a model change). `--extras-only` adds the few
+  fields that need no simulation to an existing report without re-running it.
 - **Live league table** that folds in in-progress scores, animating each result
   onto the standings one at a time.
 - **Monte Carlo season simulation** (200,000 seasons, parallelised across cores)
@@ -207,6 +219,7 @@ only the code here is MIT-licensed.
 | `prior_sweep.py` | where sides start: own prior, league average, shared or Championship-based promoted priors |
 | `champ_prior.py` | the Championship-based promoted prior, rebuilt walk-forward for any past season |
 | `param_sweep.py` | half-life, shrinkage, prior weight, ρ, drift and uncertainty share, by coordinate descent, fit/test split |
+| `model_report.py` | writes the replay behind the app's *The model* page (calibration, reliability, scores, gap persistence), all seasons and held-out |
 | `method_compare.py` | replays 18 PL seasons: the live Dixon-Coles fit vs the previous model, calibration, RPS, relegation reliability, single games vs bookmakers |
 | `prior_backtest.py` | scores pre-season priors on a held-out season |
 | `backtest.py` | match- and table-level walk-forward of the **previous** blend model, on-field skill benchmark |
