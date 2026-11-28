@@ -4,6 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Premier League 2026/27 Predictor</title>
+  <!-- Same Hull City crest as the header and table icons (ESPN CDN, team 306). -->
+  <link rel="icon" type="image/png" href="https://a.espncdn.com/i/teamlogos/soccer/500/306.png">
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
   <style>
     :root {
@@ -701,6 +703,32 @@
     }
 
     /* ─── NEXT MATCH ─── */
+    .nm2-hero { display:grid; grid-template-columns:1fr auto 1fr; align-items:center; gap:12px; padding:18px 16px 6px; }
+    .nm2-side { display:flex; flex-direction:column; align-items:center; gap:6px; text-align:center; }
+    .nm2-side .nm-badge-lg { width:64px; height:64px; }
+    .nm2-meta { font-size:0.78rem; color:var(--text-secondary); }
+    .nm2-wdl { display:flex; height:30px; border-radius:6px; overflow:hidden; font-size:0.78rem; font-weight:700; }
+    .nm2-wdl > div { display:flex; align-items:center; justify-content:center; min-width:34px; color:#fff; }
+    .nm2-tiles { display:grid; grid-template-columns:repeat(auto-fit,minmax(92px,1fr)); gap:8px; margin-top:12px; }
+    .nm2-tile { background:rgba(255,255,255,0.04); border-radius:8px; padding:8px; text-align:center; }
+    .nm2-tile b { display:block; font-size:1.05rem; }
+    .nm2-tile span { font-size:0.68rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.05em; }
+    .nm2-row { display:grid; grid-template-columns:1fr 150px 1fr; align-items:center; padding:6px 0; border-bottom:1px solid rgba(255,255,255,0.05); font-size:0.85rem; }
+    .nm2-row .l { text-align:right; } .nm2-row .r { text-align:left; }
+    .nm2-row .m { text-align:center; font-size:0.74rem; color:var(--text-secondary); }
+    .nm2-better { color:var(--pl-green); font-weight:700; }
+    .nm2-rank { font-size:0.7rem; color:var(--text-secondary); margin:0 4px; }
+    .nm2-sub { font-size:0.7rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.07em; margin:10px 0 6px; }
+    .nm2-list { list-style:none; margin:0; padding:0; font-size:0.84rem; }
+    .nm2-list li { display:flex; justify-content:space-between; gap:8px; padding:5px 0; border-bottom:1px solid rgba(255,255,255,0.05); }
+    .nm2-note { font-size:0.74rem; color:var(--text-secondary); line-height:1.5; margin-top:10px; }
+    .nm2-bar { height:8px; border-radius:4px; background:rgba(255,255,255,0.07); overflow:hidden; }
+    .nm2-bar > div { height:100%; }
+    .nm2-xi { display:flex; flex-direction:column; gap:6px; margin-top:6px; }
+    .nm2-xi > div { display:flex; justify-content:center; gap:6px; flex-wrap:wrap; }
+    .nm2-xi span { background:rgba(245,161,45,0.12); color:#F5A12D; border-radius:12px; padding:3px 9px; font-size:0.74rem; }
+    .nm2-details > summary { list-style:none; }
+    .nm2-details > summary::-webkit-details-marker { display:none; }
     .nm-hero {
       padding: 28px 24px;
       display: flex;
@@ -2097,116 +2125,66 @@
   <!-- ═══ NEXT MATCH TAB ═══ -->
   <section id="tab-nextmatch" class="section">
 
-    <div class="card" style="margin-bottom:20px">
+    <!-- 1. Header -->
+    <div class="card" style="margin-bottom:16px">
       <div class="card-header" style="background:linear-gradient(90deg,#1a0a00,#3a1e00)">
-        <span class="card-title">Hull City — Next Fixture</span>
+        <span class="card-title">Hull City — Next Match</span>
         <span id="nm-fixture-label" style="font-size:0.78rem;color:rgba(245,161,45,0.8);font-weight:600"></span>
       </div>
-      <div class="nm-hero">
-        <div class="empty-msg" id="nm-no-fixture" style="display:none">
-          All Hull City fixtures have been entered — no upcoming matches.
+      <div class="empty-msg" id="nm-no-fixture" style="display:none">
+        All Hull City fixtures have been entered — no upcoming matches.
+      </div>
+      <div id="nm-header"></div>
+    </div>
+
+    <div id="nm-body">
+      <!-- 2. Prediction + 3. Survival stakes -->
+      <div class="enter-grid" style="margin-bottom:16px">
+        <div class="card">
+          <div class="card-header"><span class="card-title">Prediction</span>
+            <span style="font-size:0.72rem;color:var(--text-secondary)">match model</span></div>
+          <div id="nm-pred" style="padding:16px"></div>
         </div>
-        <div id="nm-fixture-display" style="display:none;width:100%;display:flex;align-items:center;justify-content:center">
-          <div class="nm-team">
-            <div class="nm-badge-lg" id="nm-home-badge"></div>
-            <span class="nm-team-name" id="nm-home-name"></span>
-            <span class="nm-venue-tag" id="nm-home-venue"></span>
-          </div>
-          <div class="nm-vs-block">
-            <span class="nm-vs">VS</span>
-            <span class="nm-match-info" id="nm-fixture-gw"></span>
-          </div>
-          <div class="nm-team">
-            <div class="nm-badge-lg" id="nm-away-badge"></div>
-            <span class="nm-team-name" id="nm-away-name"></span>
-            <span class="nm-venue-tag" id="nm-away-venue"></span>
-          </div>
+        <div class="card">
+          <div class="card-header"><span class="card-title">Survival stakes</span>
+            <span style="font-size:0.72rem;color:var(--text-secondary)">season simulation</span></div>
+          <div id="nm-surv" style="padding:16px"></div>
         </div>
       </div>
-    </div>
 
-    <div class="enter-grid" id="nm-comparison" style="margin-bottom:20px">
-      <div class="card">
-        <div class="card-header" style="background:linear-gradient(90deg,#1a0a00,#3a1e00)">
-          <span class="card-title" style="color:#F5A12D">Hull City</span>
-        </div>
-        <div style="padding:16px" id="nm-hull-stats"></div>
-      </div>
-      <div class="card">
-        <div class="card-header"><span class="card-title" id="nm-opp-title">Opponent</span></div>
-        <div style="padding:16px" id="nm-opp-stats"></div>
-      </div>
-    </div>
-
-    <div class="card" style="margin-bottom:20px">
-      <div class="card-header" style="background:linear-gradient(90deg,#1a0a00,#3a1e00)">
-        <span class="card-title" style="color:#F5A12D">Scoreline Probability Matrix</span>
-        <span style="font-size:0.75rem;color:var(--text-secondary)">Dixon-Coles model</span>
-      </div>
-      <div id="nm-matrix" style="padding:18px;overflow-x:auto;text-align:center"></div>
-    </div>
-
-    <div style="text-align:center;margin-bottom:24px">
-      <button class="btn btn-green" style="padding:13px 36px;font-size:1rem;letter-spacing:0.03em" onclick="runNextMatchSim()" id="nm-run-btn">
-        Run 10,000 Simulations
-      </button>
-    </div>
-
-    <div id="nm-results" style="display:none">
-
+      <!-- 4. Head-to-head stats -->
       <div class="card" style="margin-bottom:16px">
-        <div class="card-header" style="background:linear-gradient(90deg,#1a0a00,#3a1e00)">
-          <span class="card-title">Win / Draw / Loss</span>
-          <span style="font-size:0.75rem;color:var(--text-secondary)">10,000 simulated matches</span>
+        <div class="card-header"><span class="card-title">Head-to-head stats</span>
+          <span style="font-size:0.72rem;color:var(--text-secondary)">per game this season · league rank in brackets</span></div>
+        <div id="nm-stats" style="padding:12px 16px"></div>
+      </div>
+
+      <!-- 5. Recent form -->
+      <div class="card" style="margin-bottom:16px">
+        <div class="card-header"><span class="card-title">Recent form</span>
+          <span style="font-size:0.72rem;color:var(--text-secondary)">last 5 · shots on target and possession</span></div>
+        <div id="nm-form" class="enter-grid" style="padding:12px 16px;gap:16px"></div>
+      </div>
+
+      <!-- 6. Key players + 7. Style matchup -->
+      <div class="enter-grid" style="margin-bottom:16px">
+        <div class="card">
+          <div class="card-header"><span class="card-title">Key players</span>
+            <span style="font-size:0.72rem;color:var(--text-secondary)">player rater · vs league positional peers</span></div>
+          <div id="nm-players" style="padding:14px 16px"></div>
         </div>
-        <div style="padding:16px 20px">
-          <div class="wdl-container">
-            <div class="wdl-block wdl-win"  id="nm-wdl-win"  style="flex:33">
-              <span class="wdl-pct"  id="nm-pct-win">0%</span>
-              <span class="wdl-label">Win</span>
-            </div>
-            <div class="wdl-block wdl-draw" id="nm-wdl-draw" style="flex:33">
-              <span class="wdl-pct"  id="nm-pct-draw">0%</span>
-              <span class="wdl-label">Draw</span>
-            </div>
-            <div class="wdl-block wdl-loss" id="nm-wdl-loss" style="flex:34">
-              <span class="wdl-pct"  id="nm-pct-loss">0%</span>
-              <span class="wdl-label">Loss</span>
-            </div>
-          </div>
-          <div class="sim-stats-grid">
-            <div class="sim-stat-tile">
-              <div class="sim-stat-value" id="nm-most-likely">–</div>
-              <div class="sim-stat-label">Most Likely Score</div>
-            </div>
-            <div class="sim-stat-tile">
-              <div class="sim-stat-value" id="nm-avg-goals">–</div>
-              <div class="sim-stat-label">Avg Goals</div>
-            </div>
-            <div class="sim-stat-tile">
-              <div class="sim-stat-value" id="nm-btts">–</div>
-              <div class="sim-stat-label">BTTS %</div>
-            </div>
-            <div class="sim-stat-tile">
-              <div class="sim-stat-value" id="nm-over25">–</div>
-              <div class="sim-stat-label">Over 2.5 %</div>
-            </div>
-          </div>
+        <div class="card">
+          <div class="card-header"><span class="card-title">Style matchup</span></div>
+          <div id="nm-style" style="padding:14px 16px"></div>
         </div>
       </div>
 
-      <div class="enter-grid">
-        <div class="card">
-          <div class="card-header"><span class="card-title">Top Scorelines</span></div>
-          <div style="padding:16px 20px" id="nm-score-freq"></div>
-        </div>
-        <div class="card">
-          <div class="card-header"><span class="card-title">Probability Chart</span></div>
-          <div class="nm-chart-wrap">
-            <canvas id="nm-chart"></canvas>
-          </div>
-        </div>
-      </div>
+      <!-- Score matrix (detail) -->
+      <details class="card nm2-details" style="margin-bottom:24px">
+        <summary class="card-header" style="cursor:pointer"><span class="card-title">Full scoreline matrix</span>
+          <span style="font-size:0.72rem;color:var(--text-secondary)">click to expand</span></summary>
+        <div id="nm-matrix" style="padding:18px;overflow-x:auto;text-align:center"></div>
+      </details>
     </div>
 
   </section>
@@ -7353,8 +7331,14 @@ async function runImport() {
 // ═══════════════════════════════════════════════════
 // NEXT MATCH PAGE
 // ═══════════════════════════════════════════════════
-let nmChart = null;
+// ═══════════════════════════════════════════════════
+// NEXT MATCH — Hull's next fixture: prediction, survival stakes, stats, form,
+// players and style. Everything model-based comes from the same functions
+// the rest of the app uses (match model for the prediction, the last season
+// simulation for survival), so this page can't disagree with the others.
+// ═══════════════════════════════════════════════════
 let _nmFixture = null;
+const _nmCache = {};          // async API data, per results count
 
 function getHullNextFixture() {
   const played = playedSet();
@@ -7364,224 +7348,374 @@ function getHullNextFixture() {
   ) || null;
 }
 
-function _teamCompareHtml(teamId) {
-  const team = teamMap[teamId];
-  const tableRows = buildTable(STATE.results);
-  const row = tableRows.find(r => r.id === teamId) || { p:0, w:0, d:0, l:0, gf:0, ga:0, pts:0, form:[] };
-  const pos = tableRows.findIndex(r => r.id === teamId) + 1;
-  const gd  = row.gf - row.ga;
+const _NM_ROLE = { G: 'GK', CB: 'CB', FB: 'FB', DM: 'DM', CM: 'CM', AM: 'AM', W: 'W', ST: 'ST' };
+const _pct = (x, d = 0) => (x * 100).toFixed(d) + '%';
 
-  const last5  = row.form.slice(-5);
-  const padded = Array(Math.max(0, 5 - last5.length)).fill(null).concat(last5);
-  const formHtml = padded.map(r => r
-    ? `<div class="form-pip fp-${r}" style="width:24px;height:24px">${r}</div>`
-    : `<div class="form-pip fp-blank" style="width:24px;height:24px"></div>`
-  ).join('');
+// Per-team season aggregates from the results themselves, for stats + ranks.
+function _nmTeamAgg() {
+  const A = {};
+  TEAMS.forEach(t => { A[t.id] = { g: 0, gf: 0, ga: 0, sf: 0, sa: 0, shf: 0, sha: 0, poss: 0, ppda: 0, box: 0, cor: 0,
+                                     hp: 0, hw: 0, hd: 0, hgf: 0, hga: 0, ap: 0, aw: 0, ad: 0, agf: 0, aga: 0 }; });
+  STATE.results.forEach(r => {
+    [['home', 'away'], ['away', 'home']].forEach(([s, o]) => {
+      const a = A[r[s + 'Id']]; if (!a) return;
+      const gf = r[s + 'Goals'], ga = r[o + 'Goals'];
+      a.g++; a.gf += gf; a.ga += ga;
+      a.sf += r[s + 'ShotsOnTarget'] || 0; a.sa += r[o + 'ShotsOnTarget'] || 0;
+      a.shf += r[s + 'Shots'] || 0; a.sha += r[o + 'Shots'] || 0;
+      a.poss += r[s + 'Possession'] || 0; a.ppda += r[s + 'PPDA'] || 0;
+      a.box += r[s + 'TouchesInBox'] || 0; a.cor += r[s + 'Corners'] || 0;
+      const v = s === 'home' ? 'h' : 'a';
+      a[v + 'p']++; a[v + 'gf'] += gf; a[v + 'ga'] += ga;
+      if (gf > ga) a[v + 'w']++; else if (gf === ga) a[v + 'd']++;
+    });
+  });
+  return A;
+}
 
-  const items = [
-    ['Strength Rating', team.strength],
-    ['League Position', pos || '—'],
-    ['Points', row.pts],
-    ['Played', row.p],
-    ['W / D / L', `${row.w} / ${row.d} / ${row.l}`],
-    ['Goals For', row.gf],
-    ['Goals Against', row.ga],
-    ['Goal Difference', gd > 0 ? '+' + gd : gd],
-  ];
-
-  return `
-    ${items.map(([label, val]) => `
-      <div style="display:flex;justify-content:space-between;align-items:center;padding:7px 0;border-bottom:1px solid rgba(255,255,255,0.05)">
-        <span style="font-size:0.8rem;color:var(--text-secondary)">${label}</span>
-        <span style="font-size:0.88rem;font-weight:700">${val}</span>
-      </div>
-    `).join('')}
-    <div style="padding:8px 0">
-      <div style="font-size:0.7rem;color:var(--text-secondary);text-transform:uppercase;letter-spacing:0.07em;margin-bottom:6px">Last 5</div>
-      <div class="form-row">${formHtml}</div>
-    </div>
-  `;
+function _nmRank(values, id, higherBetter) {
+  const ids = Object.keys(values).filter(k => values[k] != null && isFinite(values[k]));
+  ids.sort((x, y) => higherBetter ? values[y] - values[x] : values[x] - values[y]);
+  return ids.indexOf(id) + 1;
 }
 
 function initNextMatch() {
-  const fix           = getHullNextFixture();
-  _nmFixture          = fix;
-  const heroDisplay   = document.getElementById('nm-fixture-display');
-  const noFixture     = document.getElementById('nm-no-fixture');
-  const runBtn        = document.getElementById('nm-run-btn');
-  const comparison    = document.getElementById('nm-comparison');
-  const resultsPanel  = document.getElementById('nm-results');
-
+  const fix = getHullNextFixture();
+  _nmFixture = fix;
+  const body = document.getElementById('nm-body');
   if (!fix) {
-    heroDisplay.style.display   = 'none';
-    noFixture.style.display     = 'block';
-    runBtn.disabled             = true;
-    comparison.style.display    = 'none';
-    resultsPanel.style.display  = 'none';
+    document.getElementById('nm-no-fixture').style.display = 'block';
+    document.getElementById('nm-header').innerHTML = '';
+    body.style.display = 'none';
     document.getElementById('nm-fixture-label').textContent = 'No upcoming fixtures';
     return;
   }
+  document.getElementById('nm-no-fixture').style.display = 'none';
+  body.style.display = '';
+  const hullHome = fix.homeId === 'hull';
+  const oppId = hullHome ? fix.awayId : fix.homeId;
+  const gw = Math.floor((_fixtureIndex()[fix.homeId + ':' + fix.awayId] ?? 0) / 10) + 1;
+  document.getElementById('nm-fixture-label').textContent = `Gameweek ${gw} · ${hullHome ? 'home' : 'away'}`;
 
-  noFixture.style.display    = 'none';
-  heroDisplay.style.display  = 'flex';
-  runBtn.disabled            = false;
-  comparison.style.display   = '';
+  const probs = _matchProbs(fix.homeId, fix.awayId);
+  // From Hull's point of view.
+  const P = hullHome ? { w: probs.pH, d: probs.pD, l: probs.pA, xgH: probs.xgH, xgO: probs.xgA }
+                     : { w: probs.pA, d: probs.pD, l: probs.pH, xgH: probs.xgA, xgO: probs.xgH };
+  const table = buildTable(STATE.results);
+  const agg = _nmTeamAgg();
 
-  const hullIsHome = fix.homeId === 'hull';
-  const homeTeam   = teamMap[fix.homeId];
-  const awayTeam   = teamMap[fix.awayId];
-  const oppId      = hullIsHome ? fix.awayId : fix.homeId;
-  const opp        = teamMap[oppId];
-
-  const played         = playedSet();
-  const hullGamesPlayed = ALL_FIXTURES.filter(f =>
-    played.has(f.homeId + ':' + f.awayId) && (f.homeId === 'hull' || f.awayId === 'hull')
-  ).length;
-  const nextGW = hullGamesPlayed + 1;
-
-  document.getElementById('nm-fixture-label').textContent = `Matchweek ~${nextGW}`;
-  document.getElementById('nm-fixture-gw').textContent    = `Matchweek ~${nextGW}`;
-
-  const homeBadge = document.getElementById('nm-home-badge');
-  homeBadge.style.cssText = `background:${homeTeam.col};${_crest(homeTeam.id)}`;
-  homeBadge.textContent = '';
-  document.getElementById('nm-home-name').textContent = homeTeam.name;
-  const homeVenue = document.getElementById('nm-home-venue');
-  if (hullIsHome) {
-    homeVenue.textContent  = 'Home';
-    homeVenue.className    = 'nm-venue-tag nm-venue-home';
-    homeVenue.style.display = 'inline-block';
-  } else {
-    homeVenue.style.display = 'none';
-  }
-
-  const awayBadge = document.getElementById('nm-away-badge');
-  awayBadge.style.cssText = `background:${awayTeam.col};${_crest(awayTeam.id)}`;
-  awayBadge.textContent = '';
-  document.getElementById('nm-away-name').textContent = awayTeam.name;
-  const awayVenue = document.getElementById('nm-away-venue');
-  if (!hullIsHome) {
-    awayVenue.textContent   = 'Away';
-    awayVenue.className     = 'nm-venue-tag nm-venue-away';
-    awayVenue.style.display = 'inline-block';
-  } else {
-    awayVenue.style.display = 'none';
-  }
-
-  document.getElementById('nm-opp-title').textContent  = opp.name;
-  document.getElementById('nm-hull-stats').innerHTML   = _teamCompareHtml('hull');
-  document.getElementById('nm-opp-stats').innerHTML    = _teamCompareHtml(oppId);
-  document.getElementById('nm-matrix').innerHTML       = scoreGridHTML(_nmFixture.homeId, _nmFixture.awayId, false);
+  _nmHeader(fix, oppId, P, table);
+  _nmPrediction(fix, oppId, hullHome, P);
+  _nmSurvival(fix, oppId, hullHome, gw);
+  _nmStats(oppId, hullHome, agg);
+  _nmForm(oppId);
+  document.getElementById('nm-matrix').innerHTML = scoreGridHTML(fix.homeId, fix.awayId, false);
+  _nmAsync(oppId);
 }
 
-function runNextMatchSim() {
-  const fix = _nmFixture;
-  if (!fix) return;
+// ── 1. Header ────────────────────────────────────────────────────────────
+function _nmHeader(fix, oppId, P, table) {
+  const side = id => {
+    const t = teamMap[id], row = table.find(r => r.id === id) || { pts: 0, form: [] };
+    const pos = table.findIndex(r => r.id === id) + 1;
+    const form = (row.form || []).slice(-5).map(r => `<div class="form-pip fp-${r}" style="width:20px;height:20px;font-size:0.65rem">${r}</div>`).join('');
+    return `<div class="nm2-side">
+      <div class="nm-badge-lg" style="background:${t.col};${_crest(t.id)}"></div>
+      <span class="nm-team-name">${_escHTML(t.name)}</span>
+      <span class="nm2-meta">${_ord(pos)} · ${row.pts} pts</span>
+      <div class="form-row" style="justify-content:center">${form}</div>
+    </div>`;
+  };
+  const opp = teamMap[oppId];
+  document.getElementById('nm-header').innerHTML = `
+    <div class="nm2-hero">${side(fix.homeId)}
+      <div style="text-align:center"><div class="nm-vs">VS</div>
+        <div class="nm2-meta">${fix.homeId === 'hull' ? 'at home' : 'away'}</div></div>
+      ${side(fix.awayId)}</div>
+    <div style="padding:6px 16px 16px">
+      <div class="nm2-wdl">
+        <div style="flex:${P.w};background:#00c853">Hull ${_pct(P.w)}</div>
+        <div style="flex:${P.d};background:#8a8aa0">Draw ${_pct(P.d)}</div>
+        <div style="flex:${P.l};background:#e53935">${_escHTML(opp.short)} ${_pct(P.l)}</div>
+      </div></div>`;
+}
 
-  const N          = 10000;
-  const hullIsHome = fix.homeId === 'hull';
-  let wins = 0, draws = 0, losses = 0;
-  let totalGoals = 0, btts = 0, over25 = 0;
-  const scoreFreq = {};
-
-  for (let i = 0; i < N; i++) {
-    const g         = simMatch(fix.homeId, fix.awayId);
-    const hullGoals = hullIsHome ? g.homeGoals : g.awayGoals;
-    const oppGoals  = hullIsHome ? g.awayGoals : g.homeGoals;
-    const total     = g.homeGoals + g.awayGoals;
-
-    if (hullGoals > oppGoals)      wins++;
-    else if (hullGoals < oppGoals) losses++;
-    else                           draws++;
-
-    totalGoals += total;
-    if (g.homeGoals > 0 && g.awayGoals > 0) btts++;
-    if (total > 2.5) over25++;
-
-    const key = `${g.homeGoals}–${g.awayGoals}`;
-    scoreFreq[key] = (scoreFreq[key] || 0) + 1;
+// ── 2. Prediction ────────────────────────────────────────────────────────
+function _nmPrediction(fix, oppId, hullHome, P) {
+  const m = scoreMatrix(hullHome ? P.xgH : P.xgO, hullHome ? P.xgO : P.xgH);
+  const cells = [];
+  let btts = 0, over = 0, hullCS = 0, oppCS = 0;
+  for (let i = 0; i <= MAX_GOALS; i++) for (let j = 0; j <= MAX_GOALS; j++) {
+    const p = m[i][j], hg = hullHome ? i : j, og = hullHome ? j : i;
+    cells.push([hg, og, p]);
+    if (i > 0 && j > 0) btts += p;
+    if (i + j > 2) over += p;
+    if (og === 0) hullCS += p;
+    if (hg === 0) oppCS += p;
   }
+  cells.sort((x, y) => y[2] - x[2]);
+  const opp = teamMap[oppId];
+  const top = cells.slice(0, 5).map(([h, o, p]) =>
+    `<li><span>Hull ${h}–${o} ${_escHTML(opp.short)}</span><b>${_pct(p, 1)}</b></li>`).join('');
 
-  const winPct  = Math.round(wins  / N * 100);
-  const drawPct = Math.round(draws / N * 100);
-  const lossPct = 100 - winPct - drawPct;
-
-  document.getElementById('nm-wdl-win').style.flex  = String(winPct  || 0.1);
-  document.getElementById('nm-wdl-draw').style.flex = String(drawPct || 0.1);
-  document.getElementById('nm-wdl-loss').style.flex = String(lossPct || 0.1);
-  document.getElementById('nm-pct-win').textContent  = winPct  + '%';
-  document.getElementById('nm-pct-draw').textContent = drawPct + '%';
-  document.getElementById('nm-pct-loss').textContent = lossPct + '%';
-
-  ['win','draw','loss'].forEach(k => {
-    const pct = k === 'win' ? winPct : k === 'draw' ? drawPct : lossPct;
-    document.getElementById(`nm-wdl-${k}`).style.display = pct < 3 ? 'none' : 'flex';
+  // How the match model has read Hull's games so far: each prediction made
+  // from only the results before that game (no hindsight about results).
+  let exp = 0, act = 0, n = 0;
+  STATE.results.forEach(r => {
+    if (r.homeId !== 'hull' && r.awayId !== 'hull') return;
+    const q = _matchProbs(r.homeId, r.awayId, _resultsBefore(r.homeId + ':' + r.awayId));
+    const home = r.homeId === 'hull';
+    exp += home ? 3 * q.pH + q.pD : 3 * q.pA + q.pD;
+    const gf = home ? r.homeGoals : r.awayGoals, ga = home ? r.awayGoals : r.homeGoals;
+    act += gf > ga ? 3 : gf === ga ? 1 : 0; n++;
   });
+  const diff = act - exp;
 
-  const avgGoals  = (totalGoals / N).toFixed(2);
-  const bttsPct   = Math.round(btts   / N * 100);
-  const over25Pct = Math.round(over25 / N * 100);
-
-  const sorted   = Object.entries(scoreFreq).sort((a, b) => b[1] - a[1]);
-  const [mlHome, mlAway] = sorted[0][0].split('–').map(Number);
-  const mlHull = hullIsHome ? mlHome : mlAway;
-  const mlOpp  = hullIsHome ? mlAway : mlHome;
-
-  document.getElementById('nm-most-likely').textContent = `${mlHull}–${mlOpp}`;
-  document.getElementById('nm-avg-goals').textContent   = avgGoals;
-  document.getElementById('nm-btts').textContent        = bttsPct   + '%';
-  document.getElementById('nm-over25').textContent      = over25Pct + '%';
-
-  const top      = sorted.slice(0, 8);
-  const maxCount = top[0][1];
-  const homeTeam = teamMap[fix.homeId];
-  const awayTeam = teamMap[fix.awayId];
-
-  document.getElementById('nm-score-freq').innerHTML = `
-    <div style="display:flex;gap:0;margin-bottom:8px;font-size:0.72rem;color:var(--text-secondary);text-transform:uppercase;letter-spacing:0.06em">
-      <span style="min-width:50px">${homeTeam.short}</span>
-      <span style="flex:1"></span>
-      <span style="min-width:52px;text-align:right">${awayTeam.short} (occ.)</span>
+  document.getElementById('nm-pred').innerHTML = `
+    <div class="nm2-tiles" style="margin-top:0">
+      <div class="nm2-tile"><b style="color:#00c853">${_pct(P.w)}</b><span>Hull win</span></div>
+      <div class="nm2-tile"><b>${_pct(P.d)}</b><span>Draw</span></div>
+      <div class="nm2-tile"><b style="color:#e53935">${_pct(P.l)}</b><span>${_escHTML(opp.short)} win</span></div>
+      <div class="nm2-tile"><b>${P.xgH.toFixed(2)} – ${P.xgO.toFixed(2)}</b><span>Expected goals</span></div>
     </div>
-    ${top.map(([score, count]) => `
-      <div class="score-freq-row">
-        <span class="score-freq-score">${score}</span>
-        <div class="score-freq-bar"><div class="score-freq-fill" style="width:${Math.round(count / maxCount * 100)}%"></div></div>
-        <span class="score-freq-count">${count}×</span>
-      </div>
-    `).join('')}
-  `;
+    <div class="nm2-sub">Most likely scores</div>
+    <ul class="nm2-list">${top}</ul>
+    <div class="nm2-tiles">
+      <div class="nm2-tile"><b>${_pct(1 - oppCS)}</b><span>Hull score</span></div>
+      <div class="nm2-tile"><b>${_pct(hullCS)}</b><span>Hull clean sheet</span></div>
+      <div class="nm2-tile"><b>${_pct(btts)}</b><span>Both score</span></div>
+      <div class="nm2-tile"><b>${_pct(over)}</b><span>Over 2.5</span></div>
+    </div>
+    <div class="nm2-note">${n ? `Model on Hull so far: <b>${act}</b> points from ${n} games against
+      <b>${exp.toFixed(1)}</b> expected before each match
+      (<b style="color:${diff >= 0 ? 'var(--pl-green)' : '#e53935'}">${diff >= 0 ? '+' : ''}${diff.toFixed(1)}</b>). ` : ''}
+      Probabilities from the match model (60% goals / 40% shots on target).</div>`;
+}
 
-  const ctx = document.getElementById('nm-chart').getContext('2d');
-  if (nmChart) { nmChart.destroy(); nmChart = null; }
-  nmChart = new Chart(ctx, {
-    type: 'doughnut',
-    data: {
-      labels: ['Hull Win', 'Draw', 'Hull Loss'],
-      datasets: [{
-        data: [winPct, drawPct, lossPct],
-        backgroundColor: ['#00c853', '#ffc107', '#e53935'],
-        borderColor: 'var(--card-bg)',
-        borderWidth: 3,
-        hoverOffset: 6,
-      }]
-    },
-    options: {
-      responsive: true,
-      maintainAspectRatio: false,
-      cutout: '68%',
-      plugins: {
-        legend: {
-          position: 'bottom',
-          labels: { color: '#9090a8', font: { size: 12, weight: '700' }, padding: 14, boxWidth: 12, boxHeight: 12 }
-        },
-        tooltip: { callbacks: { label: ctx => ` ${ctx.label}: ${ctx.raw}%` } }
-      }
-    }
+// ── 3. Survival stakes ───────────────────────────────────────────────────
+function _nmSurvival(fix, oppId, hullHome, gw) {
+  const el = document.getElementById('nm-surv');
+  const sd = _survData;
+  const fx = sd && sd.fxMap ? sd.fxMap[fix.homeId + ':' + fix.awayId] : null;
+  if (!fx) {
+    el.innerHTML = `<div class="nm2-note" style="margin-top:0">No season simulation has been run since the
+      latest results, so survival odds by outcome aren't available yet.</div>
+      <button class="btn btn-green" style="margin-top:12px" onclick="_nmRunSim(this)">Run season simulation</button>
+      <div class="nm2-note">Runs the full League Odds simulation (about 10 seconds). It also updates the
+      Hull odds history point for this matchweek.</div>`;
+    return;
+  }
+  const W = hullHome ? 'H' : 'A', L = hullHome ? 'A' : 'H';
+  const opp = teamMap[oppId];
+  const row = (label, o, col) => {
+    const v = fx.cond[o];
+    return `<li><span>${label}</span>
+      <span style="display:flex;align-items:center;gap:8px;min-width:150px">
+        <div class="nm2-bar" style="flex:1"><div style="width:${v ?? 0}%;background:${col}"></div></div>
+        <b>${v == null ? '—' : v.toFixed(0) + '%'}</b></span></li>`;
+  };
+  const swing = fx.cond[W] != null && fx.cond[L] != null ? fx.cond[W] - fx.cond[L] : null;
+  const need = Math.max(0, sd.safetyLine - sd.hullPts);
+
+  // This gameweek's other fixtures that move Hull's odds most.
+  const idx = _fixtureIndex();
+  const others = Object.values(sd.fxMap)
+    .filter(x => !x.hull && Math.floor((idx[x.f.homeId + ':' + x.f.awayId] ?? -10) / 10) + 1 === gw && x.best)
+    .sort((x, y) => y.leverage - x.leverage).slice(0, 5)
+    .filter(x => x.leverage >= 0.5);
+  const lab = (x, o) => o === 'D' ? 'a draw' : `${teamMap[o === 'H' ? x.f.homeId : x.f.awayId].short} win`;
+  const watch = others.length ? others.map(x => `<li>
+      <span>${_escHTML(teamMap[x.f.homeId].short)} v ${_escHTML(teamMap[x.f.awayId].short)}: <b>${lab(x, x.best)}</b> helps</span>
+      <span class="nm2-rank">${x.bestV.toFixed(0)}% vs ${x.worstV.toFixed(0)}% if ${lab(x, x.worst)}</span></li>`).join('')
+    : '<li><span class="nm2-rank">No other fixture this gameweek moves Hull\'s odds by more than half a point.</span></li>';
+
+  el.innerHTML = `
+    <div class="nm2-tiles" style="margin-top:0">
+      <div class="nm2-tile"><b>${sd.baseSurv.toFixed(0)}%</b><span>Survival now</span></div>
+      <div class="nm2-tile"><b>${swing == null ? '—' : swing.toFixed(0) + ' pts'}</b><span>Win vs loss swing</span></div>
+      <div class="nm2-tile"><b>${sd.safetyLine}</b><span>Safety line</span></div>
+      <div class="nm2-tile"><b>${need}</b><span>Points still needed</span></div>
+    </div>
+    <div class="nm2-sub">Hull survival if they…</div>
+    <ul class="nm2-list">
+      ${row('Win', W, '#00c853')}${row('Draw', 'D', '#8a8aa0')}${row('Lose', L, '#e53935')}
+    </ul>
+    <div class="nm2-sub">Other results to watch (gameweek ${gw})</div>
+    <ul class="nm2-list">${watch}</ul>
+    <div class="nm2-note">From the latest season simulation (${sd.N.toLocaleString()} seasons). Safety line =
+      the points that were enough to stay up in ${Math.round(sd.safetyPct * 100)}% of simulated seasons;
+      Hull have ${sd.hullPts}.</div>`;
+}
+
+async function _nmRunSim(btn) {
+  btn.disabled = true; btn.textContent = 'Simulating…';
+  try { await runMC(); } finally { if (document.getElementById('tab-nextmatch').classList.contains('active')) initNextMatch(); }
+}
+
+// ── 4. Head-to-head stats ────────────────────────────────────────────────
+function _nmStats(oppId, hullHome, agg, derived) {
+  const per = (id, k) => agg[id].g ? agg[id][k] / agg[id].g : null;
+  const all = k => Object.fromEntries(TEAMS.map(t => [t.id, per(t.id, k)]));
+  const rat = Object.fromEntries(TEAMS.map(t => [t.id, getTeamRatings(t.id)]));
+  const rows = [
+    ['Attack rating', Object.fromEntries(TEAMS.map(t => [t.id, rat[t.id].atk])), true, 2, 'model: goals vs an average side'],
+    ['Defence rating', Object.fromEntries(TEAMS.map(t => [t.id, rat[t.id].def])), false, 2, 'model: conceded vs an average side'],
+    ['Goals scored', all('gf'), true, 2], ['Goals conceded', all('ga'), false, 2],
+    ['Shots on target', all('sf'), true, 1], ['Shots on target faced', all('sa'), false, 1],
+    ['Shots', all('shf'), true, 1], ['Possession %', all('poss'), true, 1],
+    ['Pressing (PPDA, lower = more)', all('ppda'), false, 1], ['Touches in opp. box', all('box'), true, 1],
+  ];
+  if (derived && derived.teams) {
+    [['Big chances created per 100 shots', true], ['Big chances allowed per 100 shots', false],
+     ['Save percentage', true], ['Field tilt', true]].forEach(([name, hb]) => {
+      rows.push([name, Object.fromEntries(TEAMS.map(t => [t.id, derived.teams[t.id]?.values?.[name] ?? null])), hb, 1]);
+    });
+  }
+  const line = (label, vals, hb, dp, hint) => {
+    const h = vals.hull, o = vals[oppId];
+    if (h == null || o == null) return '';
+    const hBetter = hb ? h > o : h < o, oBetter = hb ? o > h : o < h;
+    return `<div class="nm2-row">
+      <div class="l"><span class="nm2-rank">(${_ord(_nmRank(vals, 'hull', hb))})</span>
+        <span class="${hBetter ? 'nm2-better' : ''}">${h.toFixed(dp)}</span></div>
+      <div class="m" title="${_escHTML(hint || '')}">${_escHTML(label)}</div>
+      <div class="r"><span class="${oBetter ? 'nm2-better' : ''}">${o.toFixed(dp)}</span>
+        <span class="nm2-rank">(${_ord(_nmRank(vals, oppId, hb))})</span></div></div>`;
+  };
+  // Venue record that applies to this match: Hull's at this venue, the
+  // opponent's at the other.
+  const rec = (id, v) => {
+    const a = agg[id], p = a[v + 'p'], w = a[v + 'w'], d = a[v + 'd'];
+    return p ? `${w}W ${d}D ${p - w - d}L · ${a[v + 'gf']}–${a[v + 'ga']} · ${((3 * w + d) / p).toFixed(2)} ppg` : '—';
+  };
+  const hv = hullHome ? 'h' : 'a', ov = hullHome ? 'a' : 'h';
+  document.getElementById('nm-stats').innerHTML = `
+    <div class="nm2-row" style="font-weight:700;border-bottom:1px solid rgba(255,255,255,0.15)">
+      <div class="l" style="color:#F5A12D">Hull City</div><div class="m"></div>
+      <div class="r">${_escHTML(teamMap[oppId].name)}</div></div>
+    ${rows.map(r => line(...r)).join('')}
+    <div class="nm2-row"><div class="l">${rec('hull', hv)}</div>
+      <div class="m">${hullHome ? 'Hull at home / them away' : 'Hull away / them at home'}</div>
+      <div class="r">${rec(oppId, ov)}</div></div>
+    ${derived ? '' : '<div class="nm2-note">Loading derived stats…</div>'}`;
+}
+
+// ── 5. Recent form ───────────────────────────────────────────────────────
+function _nmForm(oppId) {
+  const idx = _fixtureIndex();
+  const col = id => {
+    const games = STATE.results.filter(r => r.homeId === id || r.awayId === id)
+      .sort((a, b) => (idx[a.homeId + ':' + a.awayId] ?? 0) - (idx[b.homeId + ':' + b.awayId] ?? 0)).slice(-5).reverse();
+    const rows = games.map(r => {
+      const home = r.homeId === id, other = home ? r.awayId : r.homeId;
+      const gf = home ? r.homeGoals : r.awayGoals, ga = home ? r.awayGoals : r.homeGoals;
+      const res = gf > ga ? 'W' : gf === ga ? 'D' : 'L';
+      const sf = home ? r.homeShotsOnTarget : r.awayShotsOnTarget, sa = home ? r.awayShotsOnTarget : r.homeShotsOnTarget;
+      const ps = home ? r.homePossession : r.awayPossession;
+      return `<li><span><span class="form-pip fp-${res}" style="display:inline-flex;width:18px;height:18px;font-size:0.6rem;vertical-align:middle">${res}</span>
+        ${home ? 'v' : '@'} ${_escHTML(teamMap[other].short)} <b>${gf}–${ga}</b></span>
+        <span class="nm2-rank">SoT ${sf ?? '?'}–${sa ?? '?'} · ${ps != null ? Math.round(ps) + '%' : '?'}</span></li>`;
+    }).join('');
+    return `<div><div class="nm2-sub" style="margin-top:0;color:${id === 'hull' ? '#F5A12D' : ''}">${_escHTML(teamMap[id].name)}</div>
+      <ul class="nm2-list">${rows || '<li>No games yet</li>'}</ul></div>`;
+  };
+  document.getElementById('nm-form').innerHTML = col('hull') + col(oppId);
+}
+
+// ── 6 & 7 and derived stats: fetched once per results count ──────────────
+async function _nmAsync(oppId) {
+  // Each section renders as soon as ITS data arrives — the player pool can be
+  // slow, and shouldn't hold up the derived stats or the style card.
+  const key = STATE.results.length + ':' + oppId;
+  const get = (name, url) => {
+    const k = name + '|' + key;
+    if (!_nmCache[k]) _nmCache[k] = fetch(url).then(r => r.ok ? r.json() : null).catch(() => null);
+    return _nmCache[k];
+  };
+  const still = () => _nmFixture && (_nmFixture.homeId === oppId || _nmFixture.awayId === oppId);
+  ['nm-players', 'nm-style'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el && !el.innerHTML.trim()) el.innerHTML = '<div class="nm2-note" style="margin-top:0">Loading…</div>';
   });
+  get('derived', '/api/derived?refresh=0').then(d => {
+    if (still()) _nmStats(oppId, _nmFixture.homeId === 'hull', _nmTeamAgg(), d || { teams: null });
+  });
+  Promise.all([get('styles', '/api/styles'), get('forms', '/api/formations?refresh=0')])
+    .then(([st, fo]) => { if (still()) _nmStyle(oppId, st, fo); });
+  Promise.all([get('hullP', '/api/players/rate?team=hull'),
+               get('oppP', '/api/players/rate?team=' + encodeURIComponent(oppId)),
+               get('details', '/api/matchdetails?refresh=0')])
+    .then(([h, o, det]) => { if (still()) _nmPlayers(oppId, h, o, det); });
+}
 
-  document.getElementById('nm-results').style.display = 'block';
-  toast(`10,000 simulations complete — Hull win ${winPct}%`);
+function _nmPlayers(oppId, hullP, oppP, details) {
+  const el = document.getElementById('nm-players');
+  const top = (d, id) => {
+    const rows = ((d && d.players) || []).filter(p => (p.minutes || 0) >= 400 && p.rating != null)
+      .sort((a, b) => b.rating - a.rating).slice(0, 5);
+    if (!rows.length) return '<li><span class="nm2-rank">No player data</span></li>';
+    return rows.map(p => `<li><span>${_escHTML(p.name)} <span class="nm2-rank">${_NM_ROLE[p.pos] || _escHTML(p.pos || '')}</span></span>
+      <span><b>${p.rating.toFixed(0)}</b> <span class="nm2-rank">${p.leagueRank ? _ord(p.leagueRank) + ' of ' + p.leagueOf : ''}</span></span></li>`).join('');
+  };
+  // Hull's likely XI: the last starting XI, with each player's starts in the last 5.
+  let xi = '';
+  const M = details && details.matches;
+  if (M) {
+    const idx = _fixtureIndex();
+    const games = Object.keys(M).filter(k => k.split(':').includes('hull') && M[k].lineup && M[k].lineup.hull)
+      .sort((a, b) => (idx[a] ?? 0) - (idx[b] ?? 0));
+    const last5 = games.slice(-5), starts = {};
+    last5.forEach(k => M[k].lineup.hull.flat().forEach(p => { starts[p.id] = (starts[p.id] || 0) + 1; }));
+    const lastKey = games[games.length - 1];
+    if (lastKey) {
+      const rows = M[lastKey].lineup.hull;
+      const shape = (M[lastKey].formations && M[lastKey].formations.hull) || '';
+      xi = `<div class="nm2-sub">Hull's likely XI ${shape ? '(' + _escHTML(shape) + ')' : ''} — last line-up, starts in last ${last5.length}</div>
+        <div class="nm2-xi">${rows.slice().reverse().map(r => `<div>${r.map(p =>
+          `<span>${_escHTML(p.name)} <span style="opacity:0.7">${starts[p.id] || 0}</span></span>`).join('')}</div>`).join('')}</div>`;
+    }
+  }
+  el.innerHTML = `
+    <div class="enter-grid" style="gap:14px">
+      <div><div class="nm2-sub" style="margin-top:0;color:#F5A12D">Hull City</div><ul class="nm2-list">${top(hullP, 'hull')}</ul></div>
+      <div><div class="nm2-sub" style="margin-top:0">${_escHTML(teamMap[oppId].name)}</div><ul class="nm2-list">${top(oppP, oppId)}</ul></div>
+    </div>${xi}
+    <div class="nm2-note">Rating 0–100 against every PL player in the same role (400+ minutes), with the
+      league rank at that position.</div>`;
+}
+
+function _nmStyle(oppId, styles, forms) {
+  const el = document.getElementById('nm-style');
+  const list = (styles && styles.teams) || [];
+  const h = list.find(t => t.id === 'hull'), o = list.find(t => t.id === oppId);
+  if (!h || !o) { el.innerHTML = '<div class="nm2-note" style="margin-top:0">No style data.</div>'; return; }
+  const fh = forms && forms.teams && forms.teams.hull, fo = forms && forms.teams && forms.teams[oppId];
+  const opp = teamMap[oppId];
+  const rows = [
+    ['Style', h.style, o.style], ['Pressing', h.press, o.press],
+    ['Possession', h.poss.toFixed(0) + '%', o.poss.toFixed(0) + '%'],
+    ['PPDA', h.ppda.toFixed(1), o.ppda.toFixed(1)],
+    ['Pass accuracy', h.passAcc.toFixed(0) + '%', o.passAcc.toFixed(0) + '%'],
+    ['Directness', h.directness.toFixed(1), o.directness.toFixed(1)],
+    ['Crosses / game', h.crosses.toFixed(0), o.crosses.toFixed(0)],
+    ['Usual shape', fh ? `${fh.common} (${fh.commonN}/${fh.matches})` : '—', fo ? `${fo.common} (${fo.commonN}/${fo.matches})` : '—'],
+  ];
+  // What the clash suggests — each line is read straight off the numbers above.
+  const notes = [];
+  const share = h.poss / (h.poss + o.poss);
+  notes.push(`Expect ${share < 0.5 ? _escHTML(opp.short) : 'Hull'} to have most of the ball: roughly
+    ${Math.round(100 * Math.max(share, 1 - share))}% on these two sides' season averages.`);
+  if (o.ppda < h.ppda - 2) notes.push(`${_escHTML(opp.short)} press harder (PPDA ${o.ppda.toFixed(1)} vs ${h.ppda.toFixed(1)}); Hull's
+    ${h.directness > o.directness ? 'more direct play may bypass it' : 'build-up will be under pressure'}.`);
+  else if (h.ppda < o.ppda - 2) notes.push(`Hull press harder (PPDA ${h.ppda.toFixed(1)} vs ${o.ppda.toFixed(1)}).`);
+  if (h.crosses > o.crosses + 3) notes.push(`Hull cross far more (${h.crosses.toFixed(0)} a game vs ${o.crosses.toFixed(0)}): wide service is their route in.`);
+  if (fh && fo) notes.push(`Shapes: Hull's usual ${fh.common} against ${_escHTML(opp.short)}'s ${fo.common}.`);
+  el.innerHTML = `
+    <div class="nm2-row" style="font-weight:700;border-bottom:1px solid rgba(255,255,255,0.15)">
+      <div class="l" style="color:#F5A12D">Hull</div><div class="m"></div><div class="r">${_escHTML(opp.short)}</div></div>
+    ${rows.map(([l, a, b]) => `<div class="nm2-row"><div class="l">${_escHTML(a)}</div>
+      <div class="m">${l}</div><div class="r">${_escHTML(b)}</div></div>`).join('')}
+    <ul class="nm2-list" style="margin-top:10px">${notes.map(n => `<li><span>${n}</span></li>`).join('')}</ul>`;
 }
 
 // ═══════════════════════════════════════════════════
